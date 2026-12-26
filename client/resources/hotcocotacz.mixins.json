@@ -2,6 +2,6 @@
   "required": true,
   "package": "cn.hotcoco.tacz.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["MouseMixin", "LensMixin", "HandsMixin", "ReticleMixin", "CrawlMixin", "AvatarMixin", "PackMixin"],
+  "client": ["MouseMixin", "LensMixin", "HandsMixin", "ReticleMixin", "CrawlMixin", "AvatarMixin", "PackMixin", "FilterMixin", "ThermalMixin", "PreviewMixin", "PanelMixin", "PanelStateMixin", "SlingMixin"],
   "injectors": {"defaultRequire": 1}
 }

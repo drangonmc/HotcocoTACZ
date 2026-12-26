@@ -6,5 +6,7 @@
   "key.hotcocotacz.inspect":"Inspect weapon",
   "key.hotcocotacz.crawl":"Toggle prone",
   "key.hotcocotacz.melee":"Melee / Zoom while aiming",
+  "key.hotcocotacz.lens":"Cycle lens filter",
+  "key.hotcocotacz.color":"Cycle laser color",
   "key.hotcocotacz.interact":"Toggle laser and thermal"
 }

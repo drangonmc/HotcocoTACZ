@@ -28,7 +28,7 @@ public final class RangeClient implements ClientModInitializer {
     private String previous = "";
     private int slot = -1, sequence, tick;
 
-    static Identifier id(String path) { return Identifier.fromNamespaceAndPath(MOD, path); }
+    public static Identifier id(String path) { return Identifier.fromNamespaceAndPath(MOD, path); }
     public static boolean active() { return active; }
     public static void tap() { clicked = true; }
 
@@ -46,10 +46,12 @@ public final class RangeClient implements ClientModInitializer {
         bind(Action.CRAWL, InputConstants.KEY_C, group);
         bind(Action.MELEE, InputConstants.KEY_V, group);
         bind(Action.INTERACT, InputConstants.KEY_O, group);
+        bind(Action.LENS, InputConstants.KEY_N, group);
+        bind(Action.COLOR, InputConstants.KEY_K, group);
         PayloadTypeRegistry.serverboundPlay().register(Payload.ID, Payload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Payload.ID, Payload.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(Payload.ID, (payload, context) -> {
-            State update = Wire.state(payload.bytes());
+            State update = Wire.apply(sight.state,payload.bytes());
             if (update != null) receive(context.client(), update);
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> reset());
@@ -121,7 +123,10 @@ public final class RangeClient implements ClientModInitializer {
     }
 
     private void receive(Minecraft mc, State update) {
-        if (update.event() == WELCOME) connected = true;
+        if (update.event() == WELCOME) {
+            connected = true;
+            send(Action.COMPACT);
+        }
         if (mc.player == null || !connected) return;
         if (!Float.isFinite(update.zoom()) || update.zoom() < 1 || update.zoom() > 32
                 || !Float.isFinite(update.pitch()) || !Float.isFinite(update.yaw())) return;

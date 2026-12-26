@@ -10,12 +10,31 @@ public final class Wire {
     private static final byte VERSION = 1;
     public enum Action {
         HELLO, DOWN, UP, HOLD, ADS, HIP, RELOAD, UNLOAD, MODE, INSPECT, REFIT,
-        ZOOM, MELEE, CRAWL, INTERACT, SYNC
+        ZOOM, MELEE, CRAWL, INTERACT, SYNC, COMPACT, LENS, COLOR
     }
     private static final Action[] ACTIONS = Action.values();
     public static final int READY=0, SHOT=1, LOADING=2, EMPTY=3, HIT=4, HEAD=5, KILL=6,
             CHECK=7, BASH=8, HOT=9, WELCOME=10, DRAW=11, SWITCH=12;
-    public static final int QUIET=1, LASER=2, THERMAL=4, COMPUTE=8, DIGITAL=16, PRONE=32;
+    public static final int QUIET=1, LASER=2, THERMAL=4, COMPUTE=8, DIGITAL=16, PRONE=32,
+            WHITE=64, BLACK=128, IRON=256, NIGHT=512, CHAMBER=1024, SLIDING=2048;
+    public static final int COLOR_SHIFT=12;
+    private static final byte DELTA = -1;
+
+    /** Supported only after the client acknowledges the first full state. */
+    public static byte[] changes(int event, int ticks, int rounds, int reserve, int heat) {
+        return ByteBuffer.allocate(12).put(VERSION).put(DELTA).put((byte)event).putShort((short)ticks)
+                .putShort((short)rounds).putInt(reserve).put((byte)heat).array();
+    }
+
+    public static State apply(State base, byte[] bytes) {
+        if (bytes.length != 12) return state(bytes);
+        if (base == null || bytes[0]!=VERSION || bytes[1]!=DELTA) return null;
+        var in = ByteBuffer.wrap(bytes,2,10);
+        int event=in.get(), ticks=in.getShort(), rounds=in.getShort(), reserve=in.getInt(), heat=in.get();
+        if (event < 0 || event > SWITCH || ticks<0 || rounds<0 || reserve<0 || heat<0 || heat>100) return null;
+        return new State(base.id, base.mode, base.capacity, rounds, reserve, event, ticks, base.zoom,
+                base.pitch, base.yaw, base.flags, heat, base.speed);
+    }
 
     public record Request(Action action, int seq) {
         public byte[] bytes() {

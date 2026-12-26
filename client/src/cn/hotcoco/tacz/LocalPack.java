@@ -16,7 +16,7 @@ import java.util.zip.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 /**
- * Optional read-only link to the player's own sound effects and inventory sprites.
+ * Optional read-only link to the player's own artwork, motion and sounds.
  * Never extracts an archive, executes scripts, or sends assets over the network.
  */
 public final class LocalPack implements PackResources {
@@ -29,6 +29,7 @@ public final class LocalPack implements PackResources {
 
     public static List<PackResources> overlay(List<PackResources> packs) {
         Path path = FabricLoader.getInstance().getConfigDir().resolve(NS).resolve("local.zip");
+        PackModel.replace(Map.of());
         if (!Files.isRegularFile(path)) return packs;
         var logger = LoggerFactory.getLogger(NS);
         try {
@@ -50,16 +51,38 @@ public final class LocalPack implements PackResources {
         try {
             var index = builtin("/visual-index.json");
             var sounds = new JsonObject();
+            var models = new HashMap<String,PackModel>();
             for (String type : List.of("guns", "ammo", "parts")) {
                 String folder = type.equals("parts") ? "attachments" : type;
                 for (var value : index.getAsJsonArray(type)) {
                     String name = value.getAsString();
-                    var display = zip.getEntry(root+"display/"+folder+"/"+name+"_display.json");
+                    int split=name.indexOf("__");
+                    String namespace=split<0?"tacz":name.substring(0,split);
+                    String local=split<0?name:name.substring(split+2);
+                    String prefix=split<0?root:"assets/"+namespace+"/";
+                    var display = zip.getEntry(prefix+"display/"+folder+"/"+local+"_display.json");
                     if (display == null || display.getSize() < 0 || display.getSize() > 131072) continue;
                     try (var in = zip.getInputStream(display)) {
                         var data = JsonParser.parseReader(new InputStreamReader(in,UTF_8)).getAsJsonObject();
-                        String sprite = resource(data, "slot");
-                        if (sprite != null && alias("textures/item/local/"+name+".png","textures/"+sprite+".png")) {
+                        if (folder.equals("guns")) {
+                            try {
+                                String geometry=resource(data,"model",namespace);
+                                String texture=resource(data,"texture",namespace);
+                                String animation=resource(data,"animation",namespace);
+                                if (geometry!=null && texture!=null) {
+                                    String dest="textures/effect/local_"+name+".png";
+                                    var geo=object(prefix+"geo_models/"+geometry+".json");
+                                    if (geo!=null && alias(dest,prefix+"textures/"+texture+".png")) {
+                                        var motion=animation==null?null:object(prefix+"animations/"+animation+".animation.json");
+                                        models.put(name,new PackModel(RangeClient.id(dest),geo,motion,data));
+                                    }
+                                }
+                            } catch (RuntimeException invalid) {
+                                LoggerFactory.getLogger(NS).warn("Model {} not supported, using built-in geometry",name);
+                            }
+                        }
+                        String sprite = resource(data, "slot",namespace);
+                        if (sprite != null && alias("textures/item/local/"+name+".png",prefix+"textures/"+sprite+".png")) {
                             String base = NS + ":item/local/" + name;
                             put("models/item/local/"+name+".json",Map.of("parent","minecraft:item/generated",
                                     "textures",Map.of("layer0",base)));
@@ -72,9 +95,9 @@ public final class LocalPack implements PackResources {
                         if (folder.equals("guns") && data.has("sounds")) {
                             var audio = data.getAsJsonObject("sounds");
                             for (String event : List.of("fire","quiet")) {
-                                String sound = resource(audio,event.equals("fire") ? "shoot" : "silence");
+                                String sound = resource(audio,event.equals("fire") ? "shoot" : "silence",namespace);
                                 String key = "local/"+event+"/"+name;
-                                if (sound != null && alias("sounds/"+key+".ogg","tacz_sounds/"+sound+".ogg")) {
+                                if (sound != null && alias("sounds/"+key+".ogg",prefix+"tacz_sounds/"+sound+".ogg")) {
                                     sounds.add(event+"."+name,JSON.toJsonTree(Map.of("replace",true,"sounds",List.of(NS+":"+key))));
                                 }
                             }
@@ -85,16 +108,28 @@ public final class LocalPack implements PackResources {
                 }
             }
             if (!sounds.isEmpty()) put("sounds.json",sounds);
+            PackModel.replace(models);
+            LoggerFactory.getLogger(NS).info("Local rigs: {}",models.size());
         } catch (Exception e) {
             zip.close();
             throw e;
         }
     }
 
-    private String resource(JsonObject fields, String key) {
+    private JsonObject object(String name) throws IOException {
+        var entry=zip.getEntry(name);
+        if(entry==null || entry.getSize()<=0 || entry.getSize()>2_097_152) return null;
+        try(var stream=zip.getInputStream(entry)) {
+            return JsonParser.parseReader(new InputStreamReader(stream,UTF_8)).getAsJsonObject();
+        }
+    }
+
+    private String resource(JsonObject fields, String key,String ns) {
         if (!fields.has(key) || !fields.get(key).isJsonPrimitive()) return null;
         String id = fields.get(key).getAsString();
-        return id.matches("tacz:[a-z0-9_/-]{1,144}") ? id.substring(5) : null;
+        if (!id.startsWith(ns+":")) return null;
+        String relative=id.substring(ns.length()+1);
+        return relative.matches("[a-z0-9_/-]{1,144}") ? relative : null;
     }
 
     private JsonObject builtin(String path) throws IOException {
@@ -104,7 +139,7 @@ public final class LocalPack implements PackResources {
     }
 
     private boolean alias(String dest, String source) {
-        var file = zip.getEntry(root+source);
+        var file = zip.getEntry(source);
         if (file == null || file.getSize() < 1 || file.getSize() > 4194304) return false;
         files.put(RangeClient.id(dest), () -> zip.getInputStream(file));
         return true;

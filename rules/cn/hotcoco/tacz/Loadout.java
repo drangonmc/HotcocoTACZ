@@ -11,6 +11,9 @@ public final class Loadout {
     private final Map<String, Catalog.Part> slots = new HashMap<>();
     private final Map<String, Double> adjustment;
     private final int level;
+    private final Catalog.Effects[] effects;
+    private final Catalog.Strike strike;
+    private final double weight;
 
     public Loadout(Catalog catalog, String name, int index, Collection<String> parts) {
         this.gun = Objects.requireNonNull(catalog.guns().get(name));
@@ -18,11 +21,21 @@ public final class Loadout {
         this.index = index;
         fitted = List.copyOf(parts);
         adjustment = gun.adjust().getOrDefault(mode(), Map.of());
+        effects = new Catalog.Effects[fitted.size()];
+        double totalWeight = gun.weight();
+        Catalog.Strike best = gun.strike();
+        int i = 0;
         for (String id : fitted) {
             if (!gun.accepts().contains(id)) throw new IllegalArgumentException("incompatible " + name + "/" + id);
             var part = catalog.parts().get(id);
             if (slots.put(part.slot(), part) != null) throw new IllegalArgumentException("occupied " + part.slot());
+            var effect = gun.special().getOrDefault(id, part.effects());
+            effects[i++] = effect;
+            totalWeight += effect.weight();
+            if (effect.strike()!=null && effect.strike().damage()>=best.damage()) best = effect.strike();
         }
+        strike = best;
+        weight = totalWeight;
         var mag = slots.get("extended_mag");
         level = mag == null ? 0 : Math.min(gun.extended().length, mag.level());
     }
@@ -30,13 +43,26 @@ public final class Loadout {
     public String mode() { return gun.modes().get(index); }
     public Catalog.Part part(String slot) { return slots.get(slot); }
     public int capacity() { return level == 0 ? gun.capacity() : gun.extended()[level - 1]; }
+    public int level() { return level; }
+    public int maxRounds() { return capacity() + (gun.bolt().equals("open_bolt") ? 0 : 1); }
     public int pellets() { return fitted.contains("ammo_mod_slug") ? 1 : gun.pellets(); }
     public boolean singleLoad() { return gun.timing().containsKey("loop"); }
     public boolean quiet() { return slots.containsKey("muzzle") && part("muzzle").quiet(); }
 
+    public double weight() { return weight; }
+    public double movement(String pose) { return gun.movement().getOrDefault(pose, 0d); }
+    public Catalog.Strike strike() { return strike; }
+    public int shotsPerCycle() { return name.equals("db_short") && mode().equals("burst") ? 2 : 1; }
+    public double projectileSpeed(double multiplier) { return value("ammo_speed", gun.speed()) * multiplier; }
+    public double push(String stance) {
+        double push = gun.push().get(stance);
+        for (var e : effects) push += e.push().get(stance) * (1 + (pellets()-1)*e.push().get("extra"));
+        return push;
+    }
+
     public double value(String property, double base) {
         double add = 0, percent = 0, factor = 1;
-        for (var part : slots.values()) {
+        for (var part : effects) {
             var effect = part.mods().get(property);
             if (effect != null) {
                 add += effect[0];
@@ -53,11 +79,18 @@ public final class Loadout {
         return (base + adjustment.getOrDefault(key, 0d) + add) * (1 + percent) * factor;
     }
 
+    public boolean explosive() { return gun.explosive() || fitted.contains("ammo_mod_he"); }
+    public int fuseTicks() {
+        return !explosive() || gun.fuse() < 0 ? Integer.MAX_VALUE : Math.max(1, (int)(gun.fuse()*20));
+    }
+
     public double damage(double distance, boolean head) {
         double base = gun.damage();
         double range = value("effective_range", 1);
-        for (var row : gun.ranges()) {
-            if (distance <= row[0] * range) {
+        if (gun.ranges().length > 0) base = 0;
+        for (int i = 0; i < gun.ranges().length; i++) {
+            var row = gun.ranges()[i];
+            if (distance < row[0] * (i == 0 ? range : 1)) {
                 base = row[1];
                 break;
             }
@@ -79,5 +112,5 @@ public final class Loadout {
         return ticks(gun.timing().getOrDefault(field, empty ? gun.empty() : gun.tactical()));
     }
 
-    public static int ticks(double seconds) { return Math.max(1, (int) Math.ceil(20 * seconds)); }
+    public static int ticks(double seconds) { return Math.max(1, (int) Math.ceil(20 * seconds - 1e-7)); }
 }

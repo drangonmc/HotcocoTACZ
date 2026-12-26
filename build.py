@@ -7,10 +7,11 @@ import subprocess
 import sys
 import zipfile
 from tools.catalog import scan
+from tools.addons import load_addons
 
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / 'build'
-VERSION = '0.1.0-dev.1'
+VERSION = '0.1.0-dev.2'
 os.chdir(ROOT)
 cfg = json.loads(Path('local.json').read_text(encoding='utf-8-sig'))
 server = Path(cfg['server']).resolve()
@@ -75,12 +76,15 @@ def pack(name, folder):
 def main():
     tasks = sys.argv[1:] or ['test', 'server', 'client']
     libraries = sorted((server / 'libraries').rglob('*.jar')) + [Path(cfg['sdk'])]
-    catalog = scan(Path(cfg['reference']))
-    data = json.dumps(catalog, separators=(',', ':'), ensure_ascii=False)
+    base = scan(Path(cfg['reference']))
+    catalog = load_addons(base,cfg.get('extraPacks',[]))
+    data = json.dumps(catalog, separators=(',', ':'), ensure_ascii=False,allow_nan=False)
     if 'test' in tasks:
         test_libs = [p for p in libraries if p.name.startswith('gson-')]
         dest = compile_to('tests', ['common', 'rules', 'tests'], test_libs)
-        (dest / 'catalog.json').write_text(data, encoding='utf8')
+        from tests.pack_test import check_pack
+        check_pack(base)
+        (dest / 'catalog.json').write_text(json.dumps(base,allow_nan=False),encoding='utf8')
         subprocess.run(['java', '-ea', '-cp', os.pathsep.join(map(str, [dest, *test_libs])),
                         'cn.hotcoco.tacz.RulesTest'], check=True)
     for role in ('server', 'client'):

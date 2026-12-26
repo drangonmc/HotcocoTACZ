@@ -6,5 +6,7 @@
   "key.hotcocotacz.inspect":"检视武器",
   "key.hotcocotacz.crawl":"趴下 / 起身",
   "key.hotcocotacz.melee":"近战 / 开镜时变倍",
+  "key.hotcocotacz.lens":"切换镜片显示模式",
+  "key.hotcocotacz.color":"切换激光颜色",
   "key.hotcocotacz.interact":"切换激光及热成像"
 }

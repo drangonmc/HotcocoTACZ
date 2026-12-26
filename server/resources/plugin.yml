@@ -11,3 +11,6 @@ permissions:
   hotcocotacz.admin:
     description: 发放枪械、弹药、配件和设施
     default: op
+  hotcocotacz.break:
+    description: 允许击碎服主列出的易碎方块
+    default: false

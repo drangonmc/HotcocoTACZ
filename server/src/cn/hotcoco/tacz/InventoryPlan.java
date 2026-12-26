@@ -13,11 +13,13 @@ final class InventoryPlan {
     private final Player player;
     private final ItemStack[] slots;
     private final Armory armory;
+    private final ItemStack[] original;
 
     InventoryPlan(Player player, Armory armory) {
         this.player = player;
         this.armory = armory;
-        slots = player.getInventory().getStorageContents();
+        original = player.getInventory().getStorageContents();
+        slots = original.clone();
     }
 
     private boolean matches(ItemStack item, String key) {
@@ -90,5 +92,9 @@ final class InventoryPlan {
         return amount == 0;
     }
 
-    void commit() { player.getInventory().setStorageContents(slots); }
+    void commit() {
+        var inventory = player.getInventory();
+        for (int i=0;i<slots.length;i++)
+            if (slots[i] != original[i]) inventory.setItem(i,slots[i]);
+    }
 }

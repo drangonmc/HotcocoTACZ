@@ -4,3 +4,16 @@ pvp: false
 damage-scale: 1.0
 # 没装消音器时吸引 18 格内尚无目标的敌对生物。
 alert-hostiles: true
+# 每单位重量对移速的影响，设为 0 关闭负重影响。
+weight-factor: 0.015
+bullets:
+  # 上游默认 2.0。需要回到 dev.1 的飞行速度可填 1.0。
+  speed: 2.0
+  impacts: true
+  smoke: true
+  # 接受方块 ID 和带 # 的方块标签，标签请加引号。
+  pass-through: []
+  # 默认不破坏方块。按需填写，例如 [minecraft:glass, minecraft:glass_pane]。
+  fragile: []
+  max-hardness: 1.0
+  ignore-entities: []

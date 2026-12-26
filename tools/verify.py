@@ -27,11 +27,11 @@ with jar('server') as server, jar('client') as client:
     data = json.loads(server.read('catalog.json'))
     index = json.loads(client.read('visual-index.json'))
     for k, n in [('guns',70),('parts',134),('ammo',25),('recipes',199)]:
-        assert len(data[k]) == n, k
+        assert len(data[k]) >= n, k
         if k != 'recipes':
             assert sorted(index[k]) == sorted(data[k]), k
     all_items = set(data['guns']) | set(data['parts']) | set(data['ammo'])
-    assert len(all_items) == 229
+    assert len(all_items) == sum(len(data[k]) for k in index)
     assert set(data['recipes']) <= all_items
     for recipe in data['recipes'].values():
         assert recipe['amount'] > 0 and all(value > 0 for value in recipe['cost'].values())
@@ -61,9 +61,16 @@ with jar('server') as server, jar('client') as client:
                     assert face['texture'][1:] in model['textures']
 
     items = [n for n in client.namelist() if n.startswith(assets+'items/')]
-    assert len(items)==235 and all_items <= {Path(n).stem for n in items}
+    assert len(items)==len(all_items)+25 and all_items <= {Path(n).stem for n in items}
     for item in items:
         check_model(json.loads(client.read(item))['model'])
+    rigs=json.loads(client.read('rigs.json'))
+    assert set(rigs)==set(data['guns'])
+    assert all('body' in parts and 'case' in parts for parts in rigs.values())
+    for part in rigs.values():
+        for group in part.values():
+            for color,x,y,z,sx,sy,sz in group:
+                assert 0<=color<16 and min(sx,sy,sz)>0
     sounds = json.loads(client.read(assets+'sounds.json'))
     for gun in data['guns']:
         assert 'fire.'+gun in sounds and 'quiet.'+gun in sounds

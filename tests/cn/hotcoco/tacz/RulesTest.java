@@ -93,5 +93,76 @@ public final class RulesTest {
         assert depot.transferTo(full, 100, 60) == 1 && full.rounds() == 180;
         assert depot.rounds() == 154 && depot.transferTo(depot, 5, 60) == 0;
         System.out.println("PASS storage");
+        long explosives = catalog.guns().keySet().stream().filter(id ->
+                new Loadout(catalog, id, 0, java.util.List.of()).explosive()).count();
+        assert explosives == 2 : explosives;
+        var normal = new Loadout(catalog, "ai_awp", 0, java.util.List.of());
+        var he = new Loadout(catalog, "ai_awp", 0, java.util.List.of("ammo_mod_he"));
+        assert !normal.explosive() && he.explosive();
+        assert he.fuseTicks() == 4 && he.gun.power() == 25;
+        assert new Loadout(catalog,"rpg7",0,java.util.List.of()).fuseTicks()==600;
+        assert rifle.damage(32, false) == 6 && rifle.damage(64, false) == 4.5;
+        System.out.println("PASS explosive toggle");
+        var mrad = new Loadout(catalog, "mrad", 0, java.util.List.of("laser_lopro"));
+        assert Math.abs(mrad.value("ads", .2) - .15) < 1e-7;
+        assert mrad.value("inaccuracy", 8) == 4 && mrad.weight() == mrad.gun.weight()+1;
+        assert Math.abs(rifle.movement("aim") + .15) < .001;
+        assert new Loadout(catalog,"db_short",0, java.util.List.of()).shotsPerCycle()==2;
+        assert new Loadout(catalog,"db_short",1, java.util.List.of()).shotsPerCycle()==1;
+        assert Math.abs(rifle.projectileSpeed(2)-540)<.001;
+        assert new Loadout(catalog, "minigun",0,java.util.List.of()).gun.heat().max()==500;
+        System.out.println("PASS attachment overrides");
+        var m4Stock = new Loadout(catalog,"m4a1",0,java.util.List.of());
+        var empty = ReloadPlan.begin(m4Stock,0);
+        assert empty.limit() == 30 && empty.duration() == 44;
+        assert empty.at(37) == 0 && empty.at(38) == 30 && empty.at(39)==0;
+        var fresh = ReloadPlan.begin(m4Stock,27);
+        assert fresh.limit()==31 && fresh.at(28)==4 && fresh.duration()==38;
+        assert ReloadPlan.begin(m4Stock,31).duration()==0;
+        assert ReloadPlan.begin(rifle,30).at(30)==31;
+        var clip = ReloadPlan.begin(new Loadout(catalog,"kar98",0,java.util.List.of()),0);
+        assert clip.limit()==5 && clip.at(56)==5 && clip.duration()==60;
+        var tube = ReloadPlan.begin(new Loadout(catalog,"m1014",0,java.util.List.of()),0);
+        assert tube.limit()==7 && tube.at(20)==1 && tube.at(43)==2;
+        var revolver=ReloadPlan.begin(new Loadout(catalog,"taurus943",0,java.util.List.of()),3);
+        assert revolver.at(16)==-3 && revolver.at(31)==1 && revolver.limit()==8;
+        for(var name:catalog.guns().keySet()) {
+            var gun = new Loadout(catalog,name,0,catalog.recipes().get(name).fitted());
+            for (int start = 0; start <= gun.capacity(); start++) {
+                var plan = ReloadPlan.begin(gun,start);
+                int loaded = start;
+                for (int t=1;t<=plan.duration();t++) {
+                    loaded+=plan.at(t);
+                    assert loaded>=0 && loaded<=plan.limit():name;
+                }
+                assert loaded == plan.limit():name;
+            }
+        }
+        System.out.println("PASS reload phases");
+        var limits = catalog.guns().get("minigun").heat();
+        assert Heat.remaining(limits,500,2450,false)==500;
+        assert Heat.remaining(limits,500,2500,false)<500;
+        assert Heat.remaining(limits,500,5000,false)>0;
+        assert Heat.remaining(limits,500,7500,false)==0;
+        assert Heat.remaining(limits,200,1000,true)==135;
+        assert Heat.remaining(limits,200,1000,false)==184.25;
+        System.out.println("PASS heat curve");
+        var compact=Wire.changes(Wire.SHOT,3,29,92000,18);
+        assert compact.length==12;
+        var applied=Wire.apply(snap,compact);
+        assert applied.rounds()==29 && applied.reserve()==92000 && applied.id().equals("m4a1");
+        assert Wire.apply(null,compact)==null && Wire.apply(snap,new byte[12])==null;
+        assert Wire.apply(null,snap.bytes()).equals(snap);
+        System.out.println("PASS compact state");
+        assert RackGrid.index(-.3,.3,false)==0;
+        assert RackGrid.index(.3,-.3,false)==15;
+        assert RackGrid.index(-.3,.3,true)==19;
+        var cells=new java.util.HashSet<Integer>();
+        for(int k=0;k<32;k++) {
+            int id=RackGrid.index((k%4-1.5)*.1875,(1.5-(k/4)%4)*.1875,k>=16);
+            assert cells.add(id);
+        }
+        assert cells.size()==32;
+        System.out.println("PASS display slots");
     }
 }

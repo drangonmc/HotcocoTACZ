@@ -80,7 +80,7 @@ class Model:
         return dict(type='minecraft:model',model=f'{NS}:item/{name}')
 
 
-def weapon(out, name, g):
+def weapon(out, name, g, rigs):
     category = g['category']
     pistol = category == 'pistol'
     bull = name in ('p90','aug','qbz_95','qbz_191','qr_24')
@@ -165,6 +165,9 @@ def weapon(out, name, g):
         for x in [7.45,8.55]: b('black',.35,9.2,9.8,10.1,10.62,x)
         for i in range(5 if not pistol else 2):
             b('black',1.35,9.28,9.48,5.8+i*.7,6.15+i*.7)
+    # Keep cohorts of moving pieces distinct, with a simpler model for inventories and bystanders.
+    from tools.motion import rig
+    rigs[name] = rig(name, g, m, SLOTS, fitting, Model, front, pistol, bull, PALETTE)
     parts = [m.save(out,name)]
     for i, slot in enumerate(SLOTS):
         if not any(slot == x for x in g['slots']): continue
@@ -275,15 +278,56 @@ def sounds(out, guns):
     dump(out/'sounds.json',bank)
 
 
+def filters(assets):
+    texture(assets/'textures/effect/heat.png','heat',0xff00ff)
+    for mode,name in enumerate(('glass','white','black','iron','night')):
+        def render(frag, src, dest, uniform, key, values):
+            return dict(vertex_shader='minecraft:core/screenquad',fragment_shader=frag,
+                        inputs=[dict(sampler_name='In',target=src)], output=dest,
+                        uniforms={uniform:[dict(name=key,type='vec4',value=values)]})
+        passes=[render(NS+':post/objective','minecraft:main','focus','Objective','mode',
+                       [float(mode),.065,8.,.27]),
+                render('minecraft:post/blit','focus','minecraft:main','BlitConfig','ColorModulate',[1.,1.,1.,1.])]
+        dump(assets/f'post_effect/{name}.json',dict(targets={'focus':{}},passes=passes))
+
+
+def panels(assets):
+    pigments=dict(white=0xe5e6dc,orange=0xcd7125,magenta=0xb445ac,light_blue=0x65afdd,yellow=0xd2b639,
+                  lime=0x80b239,pink=0xd78c9e,gray=0x4b5154,light_gray=0x8f9697,cyan=0x297987,
+                  purple=0x814d99,blue=0x3b5492,brown=0x785338,green=0x596f2f,red=0x953734,black=0x25262d,
+                  slate=0x53616b,glass=0x3f5363,locked=0x453636)
+    for tone,color in pigments.items():
+        name='rack_'+tone
+        texture(assets/f'textures/item/{name}.png',name,color)
+        model=Model(.8)
+        model.box(name,15.4,.3,15.7,7.8,8.1)
+        for k in range(5):
+            pos=.5+3.75*k
+            width=.25 if k in (0,4) else .08
+            model.box('dark',15.3,pos-width/2,pos+width/2,7.50,7.8)
+            model.box('dark',width,.35,15.65,8.1,8.36,pos)
+        if tone=='locked':model.box('brass',.8,15.1,15.72,7.3,7.5)
+        node=model.save(assets,name)
+        path=assets/f'models/item/{name}.json'
+        doc=json.loads(path.read_text())
+        doc['display']['fixed']=transform([0,0,0],[0,0,0],1.6)
+        dump(path,doc)
+        dump(assets/f'items/{name}.json',dict(model=node))
+
+
 def generate(catalog, dest: Path):
     assets = dest/'assets'/NS
     for tone, base in PALETTE.items():
         texture(assets/f'textures/item/{tone}.png',tone,base)
     def register(name, node):
         dump(assets/f'items/{name}.json',dict(model=node, hand_animation_on_swap=False))
+    rigs = {}
     for name, gun in catalog['guns'].items():
         slots = {catalog['parts'][i]['slot'] for i in gun['accepts']}
-        register(name, weapon(assets,name,dict(gun,slots=slots)))
+        register(name, weapon(assets,name,dict(gun,slots=slots),rigs))
+    from tools.motion import atlas
+    atlas(assets, PALETTE)
+    dump(dest/'rigs.json',rigs)
     for name, part in catalog['parts'].items():
         slot = part['slot']
         model = Model({'adapter':3.3,'stock':2,'scope':2.8,'extended_mag':3.55}.get(slot,3.25))
@@ -315,5 +359,9 @@ def generate(catalog, dest: Path):
             m.box('black',1.5,10.5,11.3,6,10)
             register(tier+kind,m.save(assets,tier+kind))
     glass(assets)
+    filters(assets)
+    panels(assets)
+    dump(dest/'handling.json', {n:[g['gravity'],g['drag'],g['life'],g['aim'],g['zoom'],g['category']]
+                               for n,g in catalog['guns'].items()})
     sounds(assets,catalog['guns'])
     dump(dest/'visual-index.json', {k:list(catalog[k]) for k in ('guns','ammo','parts')})

@@ -21,12 +21,13 @@ abstract class HandsMixin {
     @Shadow private void renderPlayerHand(PoseStack stack, SubmitNodeCollector collector,
             int light, HumanoidArm arm, PlayerRenderState player) { throw new AssertionError(); }
 
-    @Inject(method = "submitArmWithItem", at = @At("HEAD"))
+    @Inject(method = "submitArmWithItem", at = @At("HEAD"), cancellable = true)
     private void taczHands(PlayerRenderState player, FirstPersonHandsAndItemsRenderState hands,
                            float partial, float pitch, InteractionHand hand, float swing,
                            ItemStack item, float equip, PoseStack stack, SubmitNodeCollector collector,
                            int light, CallbackInfo ci) {
         var local = Minecraft.getInstance().player;
+        if (hand==InteractionHand.OFF_HAND && stowed(item)) { ci.cancel(); return; }
         if (hand != InteractionHand.MAIN_HAND || !RangeClient.active() || local == null || local.isInvisible()) return;
         var arm = local.getMainArm();
         int side = arm == HumanoidArm.RIGHT ? 1 : -1;
@@ -36,14 +37,22 @@ abstract class HandsMixin {
         stack.translate(-.194f * side, .219f, -.075f);
         stack.rotateDegrees(com.mojang.math.Axis.YP, 7 * side);
         stack.pushPose();
+        if(RangeClient.sight.weapon(stack,collector,light,item,side,partial)) ci.cancel();
         RangeClient.sight.grip(stack, side, false);
         renderPlayerHand(stack, collector, light, arm, player);
         stack.popPose();
-        if (hands.offHandItem.isEmpty()) {
+        if (hands.offHandItem.isEmpty() || stowed(hands.offHandItem)) {
             RangeClient.sight.grip(stack, side, true);
             renderPlayerHand(stack, collector, light, arm.getOpposite(), player);
         }
         stack.popPose();
+    }
+
+    @org.spongepowered.asm.mixin.Unique
+    private static boolean stowed(ItemStack item) {
+        var id=item.get(net.minecraft.core.component.DataComponents.ITEM_MODEL);
+        return id!=null && id.getNamespace().equals("hotcocotacz") && !id.getPath().startsWith("rack_")
+                && item.has(net.minecraft.core.component.DataComponents.CUSTOM_MODEL_DATA);
     }
 
     @Inject(method = "applyItemArmTransform", at = @At("RETURN"))

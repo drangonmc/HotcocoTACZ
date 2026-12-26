@@ -15,6 +15,14 @@ final class Armory {
     static NamespacedKey key(String value) { return new NamespacedKey(NS, value); }
     static final NamespacedKey ID = key("item"), SERIAL = key("serial"), AMMO = key("ammo"),
             COUNT = key("rounds"), MODE = key("mode"), PARTS = key("parts"), HEAT = key("heat"), TIME = key("time");
+    static final NamespacedKey SEALED=key("sealed"), HIDDEN=key("hidden"), DUMMY=key("dummy");
+    static boolean sealed(ItemStack item) { return get(item,SEALED,INTEGER,0)>0; }
+    static int dummy(ItemStack item) { return get(item,DUMMY,INTEGER,-1); }
+    static void dummy(ItemStack item,int value) {
+        item.editPersistentDataContainer(tags -> {
+            if(value<0) tags.remove(DUMMY); else tags.set(DUMMY,INTEGER,value);
+        });
+    }
     static final Map<String, Integer> BOXES = Map.of("iron_box", 3, "gold_box", 6, "diamond_box", 9,
             "iron_storage", 216, "gold_storage", 432, "diamond_storage", 864);
     static final Map<String, String> TITLES = Map.ofEntries(
@@ -76,7 +84,7 @@ final class Armory {
         else if (catalog.parts().containsKey(id)) meta.lore(List.of(Component.text(
                 SLOTS.get(catalog.parts().get(id).slot()) + " · 手持枪械按 Z 改装")));
         item.setItemMeta(meta);
-        if (gun != null) fit(item, new Loadout(catalog, id, 0, catalog.recipes().get(id).fitted()));
+        if (gun != null) fit(item, new Loadout(catalog, id, 0, gun.factory()));
         return item;
     }
 
@@ -93,6 +101,10 @@ final class Armory {
         }
     }
 
+    static String itemPack(String id) {
+        int split=id.indexOf("__");
+        return split<0 ? "默认枪包" : id.substring(0,split);
+    }
     void fit(ItemStack item, Loadout kit) {
         var meta = item.getItemMeta();
         var tags = meta.getPersistentDataContainer();
@@ -100,12 +112,23 @@ final class Armory {
         tags.set(MODE, INTEGER, kit.index);
         var model = meta.getCustomModelDataComponent();
         model.setFlags(FLAGS.stream().map(slot -> kit.part(slot) != null).toList());
+        model.setStrings(FLAGS.stream().map(slot -> kit.fitted.stream()
+                .filter(part -> catalog.parts().get(part).slot().equals(slot)).findFirst().orElse("")).toList());
         meta.setCustomModelDataComponent(model);
         var lore = new ArrayList<Component>();
-        lore.add(Component.text(title(kit.gun.ammo()) + "  /  " +
-                (kit.capacity() == 0 ? "背包供弹" : kit.capacity() + " 发"), NamedTextColor.AQUA));
-        for (String part : kit.fitted) lore.add(Component.text("· " + title(part), NamedTextColor.GRAY));
-        lore.add(Component.text("R 换弹   G 模式   Z 改装   H 检视", NamedTextColor.YELLOW));
+        int mask=get(item,HIDDEN,INTEGER,0);
+        if (sealed(item)) lore.add(Component.text("改装已锁定",NamedTextColor.RED));
+        if (dummy(item)>=0) lore.add(Component.text("训练供弹 · 不消耗背包弹药",NamedTextColor.YELLOW));
+        if ((mask&1)==0) lore.add(Component.text(title(id(item)),NamedTextColor.GOLD));
+        if ((mask&2)==0) lore.add(Component.text(title(kit.gun.ammo()) + "  /  " +
+                (kit.capacity() == 0 ? "背包供弹" : kit.capacity() + (kit.maxRounds()>kit.capacity() ? " + 1 发" : " 发")), NamedTextColor.AQUA));
+        if ((mask&4)==0) lore.add(Component.text("射速 "+kit.gun.rpm()+" RPM  ·  重量 "+
+                String.format(Locale.ROOT,"%.2f",kit.weight()),NamedTextColor.GRAY));
+        if ((mask&8)==0) lore.add(Component.text("近距伤害 "+String.format(Locale.ROOT,"%.1f",kit.damage(1,false)*kit.pellets())+
+                "  ·  爆头 "+String.format(Locale.ROOT,"%.1f",kit.damage(1,true)*kit.pellets()),NamedTextColor.GRAY));
+        if ((mask&16)==0) for (String part : kit.fitted) lore.add(Component.text("· " + title(part), NamedTextColor.GRAY));
+        if ((mask&32)==0) lore.add(Component.text(itemPack(kit.name),NamedTextColor.DARK_GRAY));
+        if ((mask&1)==0) lore.add(Component.text("R 换弹   G 模式   Z 改装   H 检视", NamedTextColor.YELLOW));
         meta.lore(lore);
         item.setItemMeta(meta);
     }

@@ -22,11 +22,12 @@ final class Fixtures implements Listener {
     private final HotcocoTACZ plugin;
     private final Armory armory;
     private final List<NamespacedKey> keys = new ArrayList<>();
-    private static final NamespacedKey OWNER = key("owner"), LOCK = key("locked");
+    private final GunRack rack;
 
     Fixtures(HotcocoTACZ plugin) {
         this.plugin = plugin;
         armory = plugin.armory;
+        rack = new GunRack(armory);
     }
 
     void recipes() {
@@ -173,46 +174,26 @@ final class Fixtures implements Listener {
         var p = e.getPlayer();
         String name = id(e.getItemStack());
         if (p == null || !(e.getEntity() instanceof ItemFrame frame) || !TITLES.containsKey(name)) return;
-        var tags = frame.getPersistentDataContainer();
-        tags.set(ID, STRING, name);
-        tags.set(OWNER, STRING, p.getUniqueId().toString());
-        frame.setVisible(name.equals("case"));
-        frame.setItemDropChance(1);
+        rack.create(p,frame,name);
     }
 
-    private boolean locked(ItemFrame frame) { return frame.getPersistentDataContainer().has(LOCK); }
-
-    @EventHandler(ignoreCancelled = true) public void frame(PlayerInteractEntityEvent e) {
-        if (!(e.getRightClicked() instanceof ItemFrame frame)) return;
-        var tags = frame.getPersistentDataContainer();
-        String name = tags.get(ID, STRING);
-        if (name == null) return;
-        var p = e.getPlayer();
-        if (e.getHand() != EquipmentSlot.HAND) { e.setCancelled(true); return; }
-        var item = p.getInventory().getItemInMainHand();
-        if (name.equals("case") && p.isSneaking() && item.isEmpty()
-                && p.getUniqueId().toString().equals(tags.get(OWNER, STRING))) {
+    @EventHandler(priority = EventPriority.HIGH,ignoreCancelled = true)
+    public void frame(PlayerInteractEntityEvent e) {
+        if (!(e.getRightClicked() instanceof ItemFrame frame) || !rack.isRack(frame)) return;
+        if (e.getHand()!=EquipmentSlot.HAND || rack.interact(e.getPlayer(),frame)) {
             e.setCancelled(true);
-            if (locked(frame)) tags.remove(LOCK); else tags.set(LOCK, STRING, "1");
-            info(p, locked(frame) ? "展示柜已锁定。" : "展示柜已解锁。");
-        } else if (locked(frame)) e.setCancelled(true);
-        else if (item.getType().name().endsWith("_DYE") && name.endsWith("board")) {
-            String color = item.getType().name().replace("_DYE", "");
-            var dye = DyeColor.valueOf(color);
-            frame.customName(net.kyori.adventure.text.Component.text("◆ " + title(name),
-                    net.kyori.adventure.text.format.TextColor.color(dye.getColor().asRGB())));
-            frame.setCustomNameVisible(true);
-            if (p.getGameMode() != GameMode.CREATIVE) item.subtract();
-            Progress.award(p, "board");
-            e.setCancelled(true);
-        } else if (plugin.holdsGun(p) && frame.getItem().isEmpty() && name.equals("case")) Progress.award(p, "case");
+            plugin.changed(e.getPlayer());
+        }
     }
 
     @EventHandler public void protect(HangingBreakEvent e) {
-        if (e.getEntity() instanceof ItemFrame frame && locked(frame)) e.setCancelled(true);
+        if (e.getEntity() instanceof ItemFrame frame && rack.protectedRack(frame)) e.setCancelled(true);
     }
     @EventHandler public void hit(EntityDamageEvent e) {
-        if (e.getEntity() instanceof ItemFrame frame && locked(frame)) e.setCancelled(true);
+        if (!(e.getEntity() instanceof ItemFrame frame) || !rack.isRack(frame)) return;
+        if (rack.protectedRack(frame)) e.setCancelled(true);
+        else if (id(frame.getItem()).isEmpty() && frame.getItem().getType()==Material.PAPER)
+            frame.setItem(null,false);
     }
 
     @EventHandler(ignoreCancelled = true) public void stand(EntityPlaceEvent e) {

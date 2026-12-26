@@ -51,6 +51,16 @@ final class Menus {
         ui.open(plugin, player, menu.build());
     }
 
+    private static final Map<String,String> CATEGORIES = Map.of(
+            "rifle","步枪","sniper","狙击","dmr","射手","pistol","手枪",
+            "mg","机枪","shotgun","霰弹枪","smg","冲锋枪","rpg","发射器");
+
+    private String group(String id) {
+        if (catalog.guns().containsKey(id)) return CATEGORIES.getOrDefault(catalog.guns().get(id).category(),"其他");
+        if (catalog.parts().containsKey(id)) return SLOTS.get(catalog.parts().get(id).slot());
+        return "弹药";
+    }
+
     private Material icon(String table) {
         return switch (table) {
             case "gun_bench" -> Material.CROSSBOW;
@@ -66,14 +76,40 @@ final class Menus {
     }
 
     void list(Player player, String table, Location at) {
+        browse(player,table,at,"","全部",false);
+    }
+
+    private void browse(Player player, String table, Location at, String search, String category, boolean matching) {
+        if (!allowed(player) || at != null && !near(player,table,at)) return;
         Collection<String> keys = switch (table) {
             case "gun_bench" -> catalog.guns().keySet();
             case "ammo_bench" -> catalog.ammo().keySet();
             default -> catalog.parts().keySet();
         };
-        var ids = List.copyOf(keys);
+        var held = armory.read(player.getInventory().getItemInMainHand());
+        String needle=search.replace(' ','_').toLowerCase(Locale.ROOT);
+        var ids = keys.stream().filter(id -> id.contains(needle) || group(id).contains(needle))
+                .filter(id -> category.equals("全部") || category.equals(group(id)))
+                .filter(id -> !matching || held!=null && (held.gun.accepts().contains(id)
+                        || held.gun.ammo().equals(id) || held.name.equals(id))).toList();
+        var classes = new ArrayList<>(List.of("全部"));
+        keys.stream().map(this::group).distinct().sorted().forEach(classes::add);
+        var next=classes.get((classes.indexOf(category)+1)%classes.size());
+        var stock=new InventoryPlan(player,armory);
+        Consumer<Player> back=p -> browse(p,table,at,search,category,matching);
         var menu = ChestMenu.child(Gradient.BRAND.text(title(table) + (at == null ? " · 图鉴" : " · 制作")), this::main, this::main)
                 .access(p -> at == null ? allowed(p) : near(p, table, at))
+                .button(2,UiButton.of(Material.SPYGLASS,"⌕","搜索 · "+ids.size()+" 件")
+                        .description(search.isEmpty() ? "输入编号、口径或类型" : search)
+                        .left("输入关键词",p -> ui.search(plugin,p,"搜索军械库",search,
+                                (who,q)->browse(who,table,at,q.strip(),category,matching),back))
+                        .right("重置所有筛选",p -> list(p,table,at)).build())
+                .button(4,UiButton.of(Material.HOPPER,"◆","分类 · "+category)
+                        .left("切换到"+next,p->browse(p,table,at,search,next,matching))
+                        .right("查看全部",p->list(p,table,at)).build())
+                .button(6,UiButton.of(Material.CROSSBOW,"◎",matching?"主手适配":"全部型号")
+                        .description(held==null?"请主手持枪筛选":title(held.name))
+                        .left("切换主手筛选",p->browse(p,table,at,search,category,!matching)).build())
                 .items(ids.size(), i -> {
                     String id = ids.get(i);
                     var button = item(id);
@@ -81,17 +117,48 @@ final class Menus {
                     if (recipe == null) button.description("原厂或特殊配件 · 无独立配方");
                     else {
                         button.field("材料", cost(recipe));
+                        String missing=recipe.cost().entrySet().stream().map(e -> {
+                            int n=e.getValue()-stock.available(e.getKey(),false);
+                            return n<=0 ? "" : NAMES.getOrDefault(e.getKey(),e.getKey())+" × "+n;
+                        }).filter(x -> !x.isEmpty()).collect(Collectors.joining("  "));
+                        button.field("还缺",missing.isEmpty() ? "材料已备齐" : missing);
                         if (at != null) button.left("核对并制作", p -> confirm(p, table, at, id));
+                        else button.left("转到准星所指工作台", p -> {
+                            var block=p.getTargetBlockExact(5);
+                            if (block==null || !table.equals(Fixtures.station(block))) {
+                                warn(p,"请面向"+title(table)+"再打开图鉴。");
+                                return;
+                            }
+                            confirm(p,table,block.getLocation(),id);
+                        });
                     }
-                    if (catalog.guns().containsKey(id))
-                        button.right("适配列表", p -> compatible(p, id, back -> list(back, table, at)));
+                    if (catalog.guns().containsKey(id)) button.right("查看弹药和适配配件", p -> compatible(p,id,back));
+                    else button.right("查看适用枪械",p->compatible(p,id,back));
+                    if (creative(player)) button.on(UiClick.SHIFT_RIGHT,"创造模式领取",UiSound.CONFIRM,p->{
+                        if (!creative(p)) return;
+                        var plan=new InventoryPlan(p,armory);
+                        if (plan.give(id,catalog.ammo().getOrDefault(id,1))) {
+                            plan.commit();
+                            plugin.session(p).sync();
+                            info(p,"已领取 "+title(id));
+                        } else warn(p,"背包空间不足。");
+                    });
                     return button.build();
                 });
         ui.open(plugin, player, menu.build());
     }
 
+    private boolean creative(Player p) {
+        return p.getGameMode()==GameMode.CREATIVE && allowed(p) && p.hasPermission("hotcocotacz.admin");
+    }
+
     private void compatible(Player p, String gun, Consumer<Player> back) {
-        var ids = List.copyOf(catalog.guns().get(gun).accepts());
+        var ids=new ArrayList<String>();
+        var type=catalog.guns().get(gun);
+        if (type!=null) { ids.add(type.ammo()); ids.addAll(type.accepts()); }
+        else catalog.guns().forEach((name,g)->{
+            if (g.ammo().equals(gun)||g.accepts().contains(gun)) ids.add(name);
+        });
         var menu = ChestMenu.child(Gradient.BRAND.text(title(gun) + " · 适配"), back, this::main)
                 .items(ids.size(), i -> item(ids.get(i)).build()).access(this::allowed).build();
         ui.open(plugin, p, menu);
@@ -106,7 +173,7 @@ final class Menus {
         var button = UiButton.of(armory.create(id), "◆", title(id), UiTone.ITEM);
         var gun = catalog.guns().get(id);
         if (gun != null) {
-            button.field("弹药", title(gun.ammo()) + " · " + (gun.capacity() == 0 ? "背包供弹" : gun.capacity() + " 发"))
+            button.field("类别",group(id)).field("弹药", title(gun.ammo()) + " · " + (gun.capacity() == 0 ? "背包供弹" : gun.capacity() + " 发"))
                     .field("伤害 / 射速", gun.damage() + " / " + gun.rpm() + " RPM");
         }
         var part = catalog.parts().get(id);
@@ -143,6 +210,7 @@ final class Menus {
         var hand = player.getInventory().getItemInMainHand();
         var kit = armory.read(hand);
         if (kit == null) { warn(player, "请先把枪拿在主手。"); return; }
+        if (sealed(hand)) { warn(player,"这把枪已锁定改装。"); return; }
         plugin.session(player).stopActions();
         String token = serial(hand);
         var plan = new InventoryPlan(player, armory);
@@ -169,7 +237,7 @@ final class Menus {
 
     private void change(Player player, String token, String part, boolean remove) {
         var item = player.getInventory().getItemInMainHand().clone();
-        if (!allowed(player) || !token.equals(serial(item))) return;
+        if (!allowed(player) || sealed(item) || !token.equals(serial(item))) return;
         var kit = armory.read(item);
         if (kit == null || !kit.gun.accepts().contains(part) || kit.fitted.contains(part) != remove) return;
         var fitted = new ArrayList<>(kit.fitted);
@@ -183,7 +251,7 @@ final class Menus {
         }
         if (!remove) fitted.add(part);
         var next = new Loadout(catalog, kit.name, kit.index, fitted);
-        if (next.capacity() < count(item)) { warn(player, "请先按 Alt + R 卸弹。"); return; }
+        if (next.maxRounds() < count(item)) { warn(player, "请先按 Alt + R 卸弹。"); return; }
         var riser = next.part("adapter");
         if (riser != null && fitted.stream().anyMatch(id -> catalog.parts().get(id).slot().equals("scope")
                 && !riser.fits().contains(id))) { warn(player, "当前瞄具与增高座不兼容。"); return; }
