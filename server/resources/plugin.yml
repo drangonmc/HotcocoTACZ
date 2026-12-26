@@ -1,0 +1,13 @@
+name: HotcocoTACZ
+version: '@VERSION@'
+main: cn.hotcoco.tacz.HotcocoTACZ
+api-version: '26.3'
+folia-supported: true
+depend: [HotcocoAPI]
+permissions:
+  hotcocotacz.use:
+    description: 使用枪械、工作台和改装界面
+    default: true
+  hotcocotacz.admin:
+    description: 发放枪械、弹药、配件和设施
+    default: op

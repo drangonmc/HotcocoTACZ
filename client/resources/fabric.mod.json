@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "hotcocotacz",
+  "version": "@VERSION@",
+  "name": "HotcocoTACZ",
+  "description": "可可军械库 · HotcocoTACZ 的 Fabric 客户端",
+  "environment": "client",
+  "entrypoints": {"client": ["cn.hotcoco.tacz.RangeClient"]},
+  "mixins": ["hotcocotacz.mixins.json"],
+  "depends": {"fabricloader": ">=0.20.1","fabric-api": ">=0.170.0","minecraft": "26.3","java": ">=25"}
+}

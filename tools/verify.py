@@ -1,0 +1,83 @@
+"""Run on a clean build to check the packaging boundary and asset links."""
+from pathlib import Path
+import io
+import json
+import zipfile
+import soundfile
+
+build = Path(__file__).resolve().parents[1]/'build'
+
+
+def jar(role):
+    found = list(build.glob(f'HotcocoTACZ-{role}-*.jar'))
+    if len(found) != 1:
+        raise RuntimeError(f'Expected one {role} jar in {build}, got {found}')
+    z = zipfile.ZipFile(found[0])
+    assert z.testzip() is None
+    for p in z.namelist():
+        assert not p.endswith(('.class',)) or p.startswith('cn/hotcoco/tacz/'), p
+        assert not p.startswith(('assets/tacz/', 'com/tacz/')), p
+    return z
+
+
+with jar('server') as server, jar('client') as client:
+    assert not any(p.endswith(('.ogg','.png')) or p.startswith('assets/') for p in server.namelist())
+    assert 'fabric.mod.json' not in server.namelist()
+    assert 'plugin.yml' not in client.namelist() and 'catalog.json' not in client.namelist()
+    data = json.loads(server.read('catalog.json'))
+    index = json.loads(client.read('visual-index.json'))
+    for k, n in [('guns',70),('parts',134),('ammo',25),('recipes',199)]:
+        assert len(data[k]) == n, k
+        if k != 'recipes':
+            assert sorted(index[k]) == sorted(data[k]), k
+    all_items = set(data['guns']) | set(data['parts']) | set(data['ammo'])
+    assert len(all_items) == 229
+    assert set(data['recipes']) <= all_items
+    for recipe in data['recipes'].values():
+        assert recipe['amount'] > 0 and all(value > 0 for value in recipe['cost'].values())
+        assert set(recipe['fitted']) <= set(data['parts'])
+    assets = 'assets/hotcocotacz/'
+    def resource(folder, ref, extension):
+        assert ref.startswith('hotcocotacz:')
+        return assets + folder + '/' + ref.split(':')[1] + '.' + extension
+
+    def check_model(node):
+        if node['type'] == 'minecraft:empty':
+            return
+        if node['type'] == 'minecraft:condition':
+            check_model(node['on_true'])
+            check_model(node['on_false'])
+        elif node['type'] == 'minecraft:composite':
+            for piece in node['models']:
+                check_model(piece)
+        else:
+            model = json.loads(client.read(resource('models', node['model'], 'json')))
+            assert model['elements']
+            for texture in model['textures'].values():
+                assert client.read(resource('textures', texture, 'png')).startswith(b'\x89PNG')
+            for box in model['elements']:
+                assert all(-16 <= a < b <= 32 for a, b in zip(box['from'], box['to'])), node
+                for face in box['faces'].values():
+                    assert face['texture'][1:] in model['textures']
+
+    items = [n for n in client.namelist() if n.startswith(assets+'items/')]
+    assert len(items)==235 and all_items <= {Path(n).stem for n in items}
+    for item in items:
+        check_model(json.loads(client.read(item))['model'])
+    sounds = json.loads(client.read(assets+'sounds.json'))
+    for gun in data['guns']:
+        assert 'fire.'+gun in sounds and 'quiet.'+gun in sounds
+    referenced = set()
+    for event in sounds.values():
+        for sound in event['sounds']:
+            name = sound if isinstance(sound, str) else sound['name']
+            referenced.add(resource('sounds', name, 'ogg'))
+    assert len(referenced) == 13
+    for name in referenced:
+        samples, rate = soundfile.read(io.BytesIO(client.read(name)))
+        assert rate == 24000 and len(samples) > 2000 and .02 < max(abs(samples)) <= 1
+    for entry in client.namelist():
+        if entry.endswith('.json'):
+            json.loads(client.read(entry))
+    print(f'PASS {len(items)} item definitions, {len(sounds)} sound events, {len(referenced)} decoded effects')
+    print('PASS no client assets on server, no server rules on client, dependencies provided externally')

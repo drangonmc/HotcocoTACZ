@@ -1,0 +1,10 @@
+/build/
+/local.json
+/.idea/
+/.vscode/
+__pycache__/
+*.class
+*.log
+*.jar
+*.zip
+*.iml
