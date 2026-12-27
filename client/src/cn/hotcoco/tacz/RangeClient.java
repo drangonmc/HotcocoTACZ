@@ -22,6 +22,8 @@ import static cn.hotcoco.tacz.Wire.*;
 public final class RangeClient implements ClientModInitializer {
     private static final String MOD = "hotcocotacz";
     public static final Sight sight = new Sight();
+    private final ImpactMarks marks=new ImpactMarks();
+    private final Worktops worktops=new Worktops();
     private final EnumMap<Action, KeyMapping> keys = new EnumMap<>(Action.class);
     private static boolean active, clicked;
     private boolean firing, connected, hello;
@@ -51,12 +53,20 @@ public final class RangeClient implements ClientModInitializer {
         PayloadTypeRegistry.serverboundPlay().register(Payload.ID, Payload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Payload.ID, Payload.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(Payload.ID, (payload, context) -> {
+            var place=Wire.fixture(payload.bytes());
+            if(place!=null) {worktops.receive(context.client().level,place);return;}
+            var impact=Wire.mark(payload.bytes());
+            if(impact!=null) { marks.add(context.client(),impact); return; }
             State update = Wire.apply(sight.state,payload.bytes());
             if (update != null) receive(context.client(), update);
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> reset());
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> reset());
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+        net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.COLLECT_SUBMITS.register(marks::draw);
+        net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.COLLECT_SUBMITS.register(worktops::draw);
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_UNLOAD.register(
+                (level,chunk)->worktops.unload(chunk.getPos().x(),chunk.getPos().z()));
         HudElementRegistry.addLast(id("sight"), sight::draw);
     }
 
@@ -66,6 +76,8 @@ public final class RangeClient implements ClientModInitializer {
         sequence = tick = 0;
         previous = "";
         sight.reset();
+        marks.reset(null);
+        worktops.reset(null);
     }
 
     private void send(Action action) {
@@ -120,6 +132,8 @@ public final class RangeClient implements ClientModInitializer {
             }
         }
         sight.tick(mc, active);
+        marks.update(mc,active ? sight.laser() : 0);
+        worktops.tick(mc);
     }
 
     private void receive(Minecraft mc, State update) {

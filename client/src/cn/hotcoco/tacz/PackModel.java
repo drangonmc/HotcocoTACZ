@@ -17,9 +17,13 @@ final class PackModel {
     static void replace(Map<String,PackModel> models) { current=Map.copyOf(models); }
     static PackModel get(String id) { return current.get(id); }
     private record XYZ(float x,float y,float z) {
-        static final XYZ ZERO=new XYZ(0,0,0);
+        static final XYZ ZERO=new XYZ(0,0,0), ONE=new XYZ(1,1,1);
         static XYZ read(JsonElement input) {
             if (input==null) return ZERO;
+            if (input.isJsonPrimitive()) {
+                float magnitude=number(input);
+                return new XYZ(magnitude,magnitude,magnitude);
+            }
             if (input.isJsonObject()) {
                 var object=input.getAsJsonObject();
                 return read(object.has("post") ? object.get("post") : object.get("pre"));
@@ -40,32 +44,57 @@ final class PackModel {
         }
     }
 
-    private record Channel(NavigableMap<Float,XYZ> values) {
-        static Channel read(JsonElement input) {
-            var values=new TreeMap<Float,XYZ>();
-            if (input==null) return new Channel(values);
-            if (input.isJsonArray()) values.put(0f,XYZ.read(input));
+    private record Key(XYZ pre,XYZ post,String mode) {
+        static Key read(JsonElement value) {
+            if (!value.isJsonObject()) {
+                XYZ constant=XYZ.read(value);
+                return new Key(constant,constant,"linear");
+            }
+            var frame=value.getAsJsonObject();
+            var before=XYZ.read(frame.has("pre")?frame.get("pre"):frame.get("post"));
+            var after=frame.has("post")?XYZ.read(frame.get("post")):before;
+            return new Key(before,after,frame.has("lerp_mode")?frame.get("lerp_mode").getAsString():"linear");
+        }
+    }
+
+    private record Channel(NavigableMap<Float,Key> values,XYZ fallback) {
+        static Channel read(JsonElement input,XYZ fallback) {
+            var values=new TreeMap<Float,Key>();
+            if (input==null) return new Channel(values,fallback);
+            if (!input.isJsonObject()) values.put(0f,Key.read(input));
             else for (var key:input.getAsJsonObject().entrySet()) {
                 if (values.size()>=512) throw new IllegalArgumentException("Too many keyframes");
-                values.put(Float.parseFloat(key.getKey()),XYZ.read(key.getValue()));
+                float time=Float.parseFloat(key.getKey());
+                if(!Float.isFinite(time)) throw new IllegalArgumentException("Bad key time");
+                values.put(time,Key.read(key.getValue()));
             }
-            return new Channel(values);
+            return new Channel(values,fallback);
+        }
+        private static float curve(float a,float b,float c,float d,float f) {
+            return .5f*(2*b+f*((c-a)+f*((2*a-5*b+4*c-d)+f*(3*(b-c)+d-a))));
         }
         XYZ at(float t) {
-            if(values.isEmpty()) return XYZ.ZERO;
+            if(values.isEmpty()) return fallback;
             var a=values.floorEntry(t);
-            var b=values.ceilingEntry(t);
-            if (a==null) return b.getValue();
-            if (b==null || a.getKey().equals(b.getKey())) return a.getValue();
+            var b=values.higherEntry(t);
+            if(a==null) return b.getValue().pre;
+            var x=a.getValue().post;
+            if(b==null || a.getValue().mode.equals("step")) return x;
+            var y=b.getValue().pre;
             float f=(t-a.getKey())/(b.getKey()-a.getKey());
-            var x=a.getValue();
-            var y=b.getValue();
+            if (a.getValue().mode.equals("catmullrom") || b.getValue().mode.equals("catmullrom")) {
+                var prev=values.lowerEntry(a.getKey());
+                var next=values.higherEntry(b.getKey());
+                XYZ p=prev==null?x:prev.getValue().post;
+                XYZ q=next==null?y:next.getValue().pre;
+                return new XYZ(curve(p.x,x.x,y.x,q.x,f),curve(p.y,x.y,y.y,q.y,f),curve(p.z,x.z,y.z,q.z,f));
+            }
             return new XYZ(x.x+f*(y.x-x.x),x.y+f*(y.y-x.y),x.z+f*(y.z-x.z));
         }
     }
-    private record Motion(Channel rotation,Channel position) {}
+    private record Motion(Channel rotation,Channel position,Channel scale) {}
     private record Clip(float seconds,Map<String,Motion> tracks) {}
-    private record Joint(String name,XYZ pivot,XYZ angles,ModelPart mesh,List<Joint> children) {}
+    private record Joint(String name,XYZ pivot,XYZ angles,ModelPart mesh,List<FaceMesh> faces,List<Joint> children) {}
     private final Identifier skin;
     private final List<Joint> roots=new ArrayList<>();
     private final Map<String,Clip> actions=new HashMap<>();
@@ -92,22 +121,29 @@ final class PackModel {
             if(obj.has("parent")) parents.put(name,obj.get("parent").getAsString());
             var cubes=new ArrayList<ModelPart.Cube>();
             var nested=new ArrayList<Joint>();
+            var faces=new ArrayList<FaceMesh>();
             if(obj.has("cubes")) for(var entry:obj.getAsJsonArray("cubes")) {
                 if (++total>4096) throw new IllegalArgumentException("Too many boxes");
                 var c=entry.getAsJsonObject();
                 var p=XYZ.read(c.get("origin"));
                 var size=XYZ.read(c.get("size"));
-                var uv=c.getAsJsonArray("uv");
                 float inflate=c.has("inflate")?XYZ.number(c.get("inflate")):0;
+                if (c.has("uv") && c.get("uv").isJsonObject()) {
+                    FaceMesh mesh=new FaceMesh(c.getAsJsonObject("uv"),p.x,p.y,p.z,size.x,size.y,size.z,inflate,width,height);
+                    if(c.has("rotation")) nested.add(new Joint("",XYZ.read(c.get("pivot")),XYZ.read(c.get("rotation")),null,List.of(mesh),List.of()));
+                    else faces.add(mesh);
+                    continue;
+                }
+                var uv=c.getAsJsonArray("uv");
                 boolean mirror=c.has("mirror") && c.get("mirror").getAsBoolean();
                 var box=new ModelPart.Cube(uv.get(0).getAsInt(),uv.get(1).getAsInt(),p.x,p.y,p.z,size.x,size.y,size.z,
                         inflate,inflate,inflate,mirror,width,height,ALL);
                 if(c.has("rotation")) nested.add(new Joint("",XYZ.read(c.get("pivot")),XYZ.read(c.get("rotation")),
-                        new ModelPart(List.of(box),Map.of()),List.of()));
+                        new ModelPart(List.of(box),Map.of()),List.of(),List.of()));
                 else cubes.add(box);
             }
             if(nodes.size()>=512 || nodes.put(name,new Joint(name,XYZ.read(obj.get("pivot")),XYZ.read(obj.get("rotation")),
-                    cubes.isEmpty()?null:new ModelPart(cubes,Map.of()),nested))!=null) throw new IllegalArgumentException("Invalid bones");
+                    cubes.isEmpty()?null:new ModelPart(cubes,Map.of()),faces,nested))!=null) throw new IllegalArgumentException("Invalid bones");
         }
         if(total==0) throw new IllegalArgumentException("Empty model");
         nodes.forEach((name,joint)->{
@@ -130,7 +166,8 @@ final class PackModel {
             var tracks=new HashMap<String,Motion>();
             for(var row:clip.getAsJsonObject("bones").entrySet()) {
                 var channels=row.getValue().getAsJsonObject();
-                tracks.put(row.getKey(),new Motion(Channel.read(channels.get("rotation")),Channel.read(channels.get("position"))));
+                tracks.put(row.getKey(),new Motion(Channel.read(channels.get("rotation"),XYZ.ZERO),
+                        Channel.read(channels.get("position"),XYZ.ZERO),Channel.read(channels.get("scale"),XYZ.ONE)));
             }
             actions.put(label,new Clip(XYZ.number(clip.get("animation_length")),tracks));
         }
@@ -154,9 +191,14 @@ final class PackModel {
         if(motion!=null) {
             motion.position.at(time).move(pose,1);
             motion.rotation.at(time).rotate(pose);
+            var size=motion.scale.at(time);
+            if (size.x==0 || size.y==0 || size.z==0) {pose.popPose();return;}
+            pose.scale(size.x,size.y,size.z);
         }
         bone.pivot.move(pose,-1);
         if(bone.mesh!=null) out.submitModelPart(bone.mesh,pose,RenderTypes.entityCutout(skin),light,OverlayTexture.NO_OVERLAY,null);
+        if(!bone.faces.isEmpty()) out.submitCustomGeometry(pose,RenderTypes.entityCutout(skin),
+                (transform,vertices)->{for(var faces:bone.faces) faces.draw(transform,vertices,light);});
         for(var child:bone.children) drawBone(child,pose,out,light,clip,time);
         pose.popPose();
     }

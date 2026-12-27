@@ -2,9 +2,26 @@
 
 面向 Minecraft Java 版 26.3 的双端射击玩法。游戏服使用 Lophine 和 HotcocoAPI，玩家使用 Fabric。插件负责物品、消耗、装填、弹道与伤害。模型、贴图、音效、按键和准星放在客户端。
 
-当前为 **0.1.0-dev.2 测试版**。这是从空工程写起的独立实现，使用 [TaCZ 官方默认枪包](https://github.com/MCModderAnchor/TACZ/tree/b971bad7ea7d61c7b9b2b8d3a5ab28b058e9eb2a) 的标识与规则作为兼容目标。项目与上游团队无隶属关系。原版逐件动画、材质和整套扩展生态尚未复现。Windows 多开测试期间发生过客户端原生退出，最后一轮隔离实例测试完成，根因仍未确认。详见[功能对照与限制](docs/对照.md)。
+当前为 **0.1.0-dev.3 测试版**。这是从空工程写起的独立实现，使用 [TaCZ 官方默认枪包](https://github.com/MCModderAnchor/TACZ/tree/b971bad7ea7d61c7b9b2b8d3a5ab28b058e9eb2a) 的标识与规则作为兼容目标。项目与上游团队无隶属关系。原版逐件动画、材质和整套扩展生态尚未复现。dev.2 的 Windows 多开测试曾出现原生退出。dev.3 本轮使用独立测试目录，仍建议先在备份副本上试装。详见[功能对照与限制](docs/对照.md)。
 
-## 这版新增的玩法
+## 先选安装方式
+
+两种安装包只能选一套。**同一个世界启用原生物品后，每次启动都要保留原生插件和启动参数。** 直接换回兼容版或删除插件可能导致服务器读不到已有的原生物品。
+
+| 安装方式 | 适用情况 | 识别方式 |
+|---|---|---|
+| 原生版，推荐用于独立测试服 | 可以修改 Lophine 启动参数，能统一分发 Fabric 客户端 | 在 Minecraft 中注册独立物品。M4A1 的编号是 `hotcocotacz:m4a1` |
+| 兼容版 | 不方便调整启动方式，或希望沿用旧版载体的服务器 | 沿用原版物品和插件数据。枪械使用纸作为载体 |
+
+## dev.3 更新
+
+- 原生版在两端注册 244 种物品。创造模式新增枪械、弹药、配件、工坊与陈列四个标签页。原版发物指令和插件工作台均可生成独立物品。
+- 进世界前比对双方物品清单和实际编号。未安装配套原生版或编号顺序不一致时断开连接。
+- 三种工作台和三种弹药库拥有对应的立体外观，方块交互和碰撞仍由木桶承载。外观由客户端渲染，未给每个台子增加展示实体。
+- 增加命中弹孔、激光落点、手动枪机续接、蓄力提示和机枪随热量改变射速。修正点射组间节奏。普通创造模式无需真实子弹也可开火，训练备弹仍按设置扣除。
+- 提供 [物品查询与开火事件](docs/插件接入.md) 供其他插件接入。
+
+## 保留的基础玩法
 
 - 闭膛枪保留膛内一发时可多补一发。M4A1 从空仓装填 30 发，战术换弹可到 30+1。扩容到 60 发后可到 60+1。拆小弹匣之前先卸弹。
 - 逐发装填有入膛和收尾时间。Kar98 不装瞄具时支持整夹装填，M1014 可成对装填，Taurus 943 按退弹再装入处理，短双管霰弹枪的齐射模式同时消耗两发。
@@ -12,17 +29,34 @@
 - 图鉴支持旋转预览、按类型过滤、按主手过滤、搜索、材料缺口和反向查找。管理员在创造模式可用 Shift 加右键领取物品。
 - 展示柜可存 16 把枪。普通和发光挂板正反面各 16 格，支持翻面、转向和染色。工作台和展示设施沿用原版方块或实体作为载体。
 
-## 开服
+## 原生版开服
 
-1. 先备份世界和玩家数据，用独立测试服试装。测试使用 Java 25、Lophine 26.3 build 1094 和 HotcocoAPI 0.4.0。
-2. 把 `HotcocoTACZ-server-0.1.0-dev.2.jar` 和已配置的 `HotcocoAPI-0.4.0.jar` 放入 `plugins`。已有同版本 API 时保留原文件与配置。SDK 只用于编译。
-3. 玩家在 Fabric 26.3 实例的 `mods` 放入 `HotcocoTACZ-client-0.1.0-dev.2.jar` 和 Fabric API。测试使用 Loader 0.20.1、Fabric API 0.170.0+26.3。无需安装 Forge 版 TaCZ。
-4. 完整启动服务器和游戏。玩家执行 `/hotcoco tacz status`，看到“客户端已连接”再试枪。没装客户端也能进服，无法开枪，部分物品会缺少模型。
-5. 管理员执行 `/hotcoco tacz kit 玩家名 m4a1`。将玩家名换成在线玩家，至少留 7 格背包空间。主手拿枪按 R 装填，等进度条结束再左键开火。按 Z 装上扩容弹匣和瞄具，再按 R 补弹。右键开镜，瞄准原版标靶可看靶距和单发伤害。
+1. 先停服并完整备份世界、玩家、仓库与插件数据。建议新建副本试装。实测环境为 Java 25、Lophine 26.3 build 1094 和 HotcocoAPI 0.4.0。
+2. 把 `HotcocoTACZ-server-native-0.1.0-dev.3.jar` 与配置好的 `HotcocoAPI-0.4.0.jar` 放进 `plugins`。移走旧的 HotcocoTACZ 插件。不要放入 SDK。
+3. 在原启动命令里、`-jar` 前面加入 `-Dmorninggloryclip.enable.mixin=true`。保留现有内存和其他参数。举例时假定服务端文件叫 `lophine.jar`。
+
+```text
+java -Dmorninggloryclip.enable.mixin=true -jar lophine.jar --nogui
+```
+
+4. 默认枪包启动时先出现 `Registered 244 native items before freeze`，然后出现“原生注册核验通过”和“枪械库已就绪”。如果数量不对或加载失败，先停止测试。不要用缺少原生注册的配置加载现有生产世界。
+5. 玩家把 `HotcocoTACZ-client-native-0.1.0-dev.3.jar` 和 Fabric API 放进 Minecraft 26.3 Fabric 实例的 `mods`。本轮使用 Loader 0.20.1、Fabric API 0.170.0+26.3。不要安装 Forge 原版 TaCZ，也不要混装兼容客户端。
+6. 完整重启游戏。玩家执行 `/hotcoco tacz status`，确认显示客户端已连接及原生注册数量。创造栏的新增分组可能位于下一页。
+7. 管理员可执行 `/minecraft:give 玩家名 hotcocotacz:m4a1` 和 `/minecraft:give 玩家名 hotcocotacz:556x45 60`，或直接使用 `/hotcoco tacz kit 玩家名 m4a1`。使用在线玩家名，套装建议至少留 7 格。按 R 装填，再用左键开火。
+
+原生注册使用此版本 Lophine 启动器自带的 Mixin 入口。没有修改核心文件，也不需要另装 HCRegistry。尚未验证与其他原生注册组件、代理、热重载工具或其他 Lophine 构建同时使用。请把配套客户端放在本服专用游戏实例中。
+
+## 兼容版开服
+
+将 `HotcocoTACZ-server-0.1.0-dev.3.jar` 装入服务器的 `plugins`，将 `HotcocoTACZ-client-0.1.0-dev.3.jar` 装入客户端的 `mods`。服务端依然需要 HotcocoAPI，客户端依然需要 Fabric API。按普通方式启动即可。没装模组的玩家能进兼容服，但不能使用枪械。
 
 Windows 测试服使用 HotcocoAPI 自带的完整配置，关闭其中 `embedded.mysql` 和 `embedded.redis`，只启用 SQLite。HotcocoTACZ 自身无需单独建库。使用现有正式服时不要为了装这款插件改动原数据库选择。
 
-从 dev.1 升级时，先停服备份并同时替换两端旧文件。不要保留两个版本。原有枪械沿用原来的物品记录。旧展示框中已有的枪先按原版方式取下，再使用新的分格操作。旧配置可参照 [config.yml](server/resources/config.yml) 补充选项，无需清空玩家数据。
+### 从 dev.1 / dev.2 迁移
+
+旧物品不会自动全服替换。原生服中，拿着旧物品执行 `/hotcoco tacz convert native`，只转换主手这一组。拿着原生物品执行 `/hotcoco tacz convert legacy` 可转回兼容载体。转换过程中保留弹量、枪械序列、模式和配件。请先从箱子、邮件或展示柜取出物品，完成转换再放回。未加载区块和离线仓库不会被扫描。
+
+**单组物品回转不能代替整服回滚。** 要撤销原生版，请恢复启用原生注册之前的完整备份。不要把原生物品直接送到只装兼容版的其他服务器。旧版工作台首次右键使用后会补上台面外观。
 
 ## 服务端设置
 
@@ -39,6 +73,7 @@ Windows 测试服使用 HotcocoAPI 自带的完整配置，关闭其中 `embedde
 | `bullets.fragile` | `[]` | 允许直接射击破坏的方块，还需要授予 `hotcocotacz.break` 权限 |
 | `bullets.max-hardness` | `1.0` | 可击碎方块的硬度上限。不可破坏方块和带存储数据的方块受保护 |
 | `bullets.ignore-entities` | `[]` | 希望免受射击和爆炸影响的实体类型 |
+| `bullets.marks` | `true` | 命中时发出弹孔位置，客户端最多 96 个、最长 20 秒 |
 | `bullets.smoke`、`bullets.impacts` | `true` | 周围玩家看到的枪烟和命中粒子 |
 
 爆炸只影响允许受伤的实体，当前不会炸毁建筑。子弹到达未加载区块或跨出当前可安全处理的区域会停止。需要专门测试远射距离、领地保护和其他战斗插件。
@@ -77,6 +112,7 @@ Windows 测试服使用 HotcocoAPI 自带的完整配置，关闭其中 `embedde
 | `/hotcoco tacz menu` | 浏览枪、子弹、配件与适配列表。制作需要到对应工作台旁 |
 | `/hotcoco tacz refit` | 改装主手枪械 |
 | `/hotcoco tacz progress` | 查看 23 个挑战的完成记录 |
+| `/hotcoco tacz convert native` | 原生服中转换主手一组物品，legacy 转回兼容载体 |
 | `/hotcoco tacz status` | 检查连接和已载入的数量 |
 | `/hotcoco tacz packs` | 查看各枪包枪械数量 |
 | `/hotcoco tacz inspect 玩家` | 查看目标主手枪、剩余弹药和配件 |
@@ -102,4 +138,4 @@ Windows 测试服使用 HotcocoAPI 自带的完整配置，关闭其中 `embedde
 
 将弹药盒配方中心上方的铁锭改为金锭或钻石可制作对应等级。使用 8 个铁块围一圈制作铁弹药库，再用 8 个金锭、8 个钻石逐级围住空库升级。展示柜由 8 个铁锭围住玻璃制作，放置者空手潜行右键切换锁定。锁定前先在测试服验证权限及保护插件。
 
-更多资料见[构建与枪包接入](docs/构建.md)、[测试记录](docs/验收.md)和[三人射击性能对照](docs/性能.md)。
+更多资料见[构建与枪包接入](docs/构建.md)、[测试记录](docs/验收.md)和[dev.2 历史性能对照](docs/性能.md)。

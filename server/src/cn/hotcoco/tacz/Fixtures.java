@@ -140,6 +140,7 @@ final class Fixtures implements Listener {
             boolean permitted = e.useInteractedBlock() != Event.Result.DENY;
             e.setCancelled(true);
             if (!permitted || e.getHand() != EquipmentSlot.HAND || !p.hasPermission("hotcocotacz.use")) return;
+            plugin.stations.record(e.getClickedBlock(),bench);
             if (bench.endsWith("_storage")) Depot.use(armory, p, (Barrel)e.getClickedBlock().getState(), bench);
             else plugin.menus.list(p, bench, e.getClickedBlock().getLocation());
             return;

@@ -1,6 +1,7 @@
 package cn.hotcoco.tacz;
 
 import org.bukkit.*;
+import cn.hotcoco.tacz.api.GunFireEvent;
 import org.bukkit.entity.*;
 import org.bukkit.inventory.ItemStack;
 import java.util.*;
@@ -27,7 +28,9 @@ final class Shooter {
     private ReloadPlan plan;
     private boolean compact, overheated;
     private int age, bashDelay, vision, laser, slide, sinceHeat, lastStability = -1;
-    private long lastHeat, nextSlide;
+    private long lastHeat, nextSlide, readyAfterSprint;
+    private int boltLeft, feedAt;
+    private static final org.bukkit.NamespacedKey UNCHAMBERED=key("needs_bolt");
     private double heat;
     private final java.util.function.BiConsumer<Integer,LivingEntity> hit = this::report;
 
@@ -53,6 +56,7 @@ final class Shooter {
         if (++requests > 48) return;
         sequence = request.seq();
         if (request.action() == Action.HELLO) {
+            if (!linked) plugin.stations.join(player);
             linked = true;
             Progress.award(player, "root");
             sync();
@@ -63,7 +67,11 @@ final class Shooter {
         if (request.action() == Action.COMPACT) { compact=true; return; }
         if (request.action() == Action.SYNC) { sync(); return; }
         if (request.action() == Action.CRAWL) { crawl(!prone); return; }
-        if (request.action() == Action.UP) { trigger.release(); return; }
+        if (request.action() == Action.UP) {
+            trigger.release();
+            if (kit!=null && kit.gun.charge()>0) send(READY,0);
+            return;
+        }
         if (request.action() == Action.HIP) { aiming = false; updateSpeed(); return; }
         if (kit == null || !identity.equals(serial(hand()))) { sync(); return; }
         switch (request.action()) {
@@ -73,7 +81,10 @@ final class Shooter {
                     trigger.delay(time + Math.round(kit.gun.timing().getOrDefault("ending",0d)*1000));
                     send(READY,0);
                 }
-                if (reload > 0 || time < drawUntil || time < meleeUntil) return;
+                if (reload>0 || boltLeft>0 || player.isSprinting() || time<readyAfterSprint ||
+                        time<drawUntil || time<meleeUntil) return;
+                if (needsBolt()) { startBolt(true); return; }
+                if (kit.gun.charge()>0) send(CHARGE,kit.gun.charge());
                 trigger.press(time, kit);
                 wake();
             }
@@ -86,7 +97,7 @@ final class Shooter {
             case RELOAD -> startReload();
             case UNLOAD -> unload();
             case MODE -> {
-                if (reload > 0) return;
+                if (reload > 0 || boltLeft>0) return;
                 trigger.cancel();
                 kit = new Loadout(armory.catalog, kit.name, (kit.index + 1) % kit.gun.modes().size(), kit.fitted);
                 armory.fit(hand(), kit);
@@ -148,6 +159,8 @@ final class Shooter {
             if (kit != null && kit.gun.heat().max()>0) stashHeat();
             stopActions();
             identity = next;
+            readyAfterSprint=0;
+            boltLeft=0;
             alternate = false;
             zoom = 0;
             vision = 0;
@@ -170,6 +183,7 @@ final class Shooter {
         if (prone && kit!=null && !kit.gun.canProne()) crawl(false);
         updateSpeed();
         if (kit != null) reserve = ammunition();
+        if (kit!=null && boltLeft==0 && needsBolt()) { startBolt(true); return; }
         send(now() < drawUntil ? DRAW : reload > 0 ? LOADING : READY, reload);
     }
 
@@ -205,6 +219,7 @@ final class Shooter {
         kit = null;
         identity = "";
         heat=0;
+        boltLeft=0;
         if (prone) crawl(false);
         updateSpeed();
     }
@@ -231,9 +246,31 @@ final class Shooter {
         return virtual>=0 ? virtual : new InventoryPlan(player,armory).available(kit.gun.ammo(),true);
     }
 
+    void sprintStopped() {
+        if (kit!=null) readyAfterSprint=now()+Math.round(1000*kit.gun.sprint());
+    }
+
+    private boolean freeFire(ItemStack item) {
+        return player.getGameMode()==GameMode.CREATIVE && dummy(item)<0;
+    }
+
+    private boolean needsBolt() {
+        return kit.boltTicks(aiming)>0 && get(hand(),UNCHAMBERED,INTEGER,0)>0 && count(hand())>0;
+    }
+
+    /** The count includes the chamber. Cycling does not create or consume a cartridge. */
+    private void startBolt(boolean resumed) {
+        boltLeft=kit.boltTicks(aiming);
+        if(boltLeft==0) return;
+        feedAt=boltLeft-kit.feedTicks(aiming);
+        trigger.cancel();
+        if (resumed) send(BOLT,boltLeft);
+        wake();
+    }
+
     private void startReload() {
         var item = hand();
-        if (reload > 0 || kit.capacity() == 0 || bashDelay>0 || player.isSprinting()) return;
+        if (reload>0 || boltLeft>0 || kit.capacity()==0 || bashDelay>0 || player.isSprinting() || freeFire(item)) return;
         var candidate = ReloadPlan.begin(kit,count(item));
         if (candidate.duration()==0) return;
         reserve = ammunition();
@@ -295,6 +332,8 @@ final class Shooter {
             return;
         }
         count(item, 0);
+        boltLeft=0;
+        item.editPersistentDataContainer(tags->tags.remove(UNCHAMBERED));
         plan.hand(item);
         plan.commit();
         sync();
@@ -306,7 +345,7 @@ final class Shooter {
         scheduled = true;
         player.getScheduler().runAtFixedRate(plugin, task -> {
             if (!closed && allowed()) tick();
-            if (closed || !allowed() || (!trigger.active() && reload == 0 && bashDelay == 0 && slide == 0 && heat<=0 && flying.isEmpty())) {
+            if (closed || !allowed() || (!trigger.active() && reload == 0 && boltLeft==0 && bashDelay == 0 && slide == 0 && heat<=0 && flying.isEmpty())) {
                 if (closed || !allowed()) { stopActions(); flying.clear(); }
                 scheduled = false;
                 task.cancel();
@@ -319,6 +358,8 @@ final class Shooter {
         if (kit != null && !identity.equals(serial(hand()))) sync();
         if (slide > 0 && --slide==0) crawl(false);
         if (prone && (player.isInsideVehicle() || player.isGliding() || player.isInWater())) crawl(false);
+        if (kit!=null && boltLeft>0 && --boltLeft==feedAt)
+            hand().editPersistentDataContainer(tags->tags.remove(UNCHAMBERED));
         if (kit != null && reload > 0) feed();
         if (kit != null && bashDelay>0 && --bashDelay==0) {
             int result=plugin.ballistics.bash(player,kit);
@@ -334,7 +375,14 @@ final class Shooter {
             }
             send(READY,0);
         }
-        if (kit != null && trigger.due(time)) shoot(time);
+        if (kit!=null && boltLeft==0 && trigger.active()) {
+            // A warming rotary can exceed 20 rounds/s. Bound catch-up to a second shot on this tick.
+            int interval=kit.periodMs(heat);
+            if (trigger.due(time,interval)) {
+                shoot(time);
+                if (interval<50 && trigger.due(time,interval)) shoot(time);
+            }
+        }
         for (int i = flying.size() - 1; i >= 0; --i) {
             if (!flying.get(i).advance(player, hit)) {
                 int last = flying.size() - 1;
@@ -353,31 +401,47 @@ final class Shooter {
         }
         var item = hand();
         int shots=kit.shotsPerCycle();
+        boolean creative=freeFire(item);
+        if (GunFireEvent.getHandlerList().getRegisteredListeners().length!=0) {
+            int cost=creative ? 0 : kit.capacity()==0 ? 1 : Math.min(shots,count(item));
+            if (!creative && cost==0) { dry(); return; }
+            String serialBefore=identity;
+            var event=new GunFireEvent(player,key(kit.name),kit.mode(),cost);
+            if (!event.callEvent() || !allowed() || !serialBefore.equals(serial(hand())) || !item.equals(hand())) {
+                trigger.cancel();
+                return;
+            }
+            item=hand();
+        }
         double scatter = 1;
         if (kit.capacity()==0) {
             double current=cooledHeat(time);
             if (overheated && current>0) { trigger.cancel(); send(HOT,50); return; }
             int virtual=dummy(item);
-            if (virtual==0 || (virtual<0 && !belt.consume(kit.gun.ammo()))) { reserve=0; dry(); return; }
+            if (!creative && (virtual==0 || (virtual<0 && !belt.consume(kit.gun.ammo())))) { reserve=0; dry(); return; }
             if (virtual>0) dummy(item,virtual-1);
-            reserve=Math.max(0,reserve-1);
+            if (!creative) reserve=Math.max(0,reserve-1);
             var model=kit.gun.heat();
             heat=Math.min(model.max(),current+model.cost());
             lastHeat=time;
             overheated=heat>=model.max();
             scatter += (model.spread()-1)*heat/model.max();
             writeHeat(item);
-        } else {
+        } else if (!creative) {
             int rounds=count(item);
             shots=Math.min(shots,rounds);
             if (shots<=0) { dry(); return; }
             count(item,rounds-shots);
+            if (kit.boltTicks(aiming)>0 && rounds>shots) {
+                item.editPersistentDataContainer(tags->tags.set(UNCHAMBERED,INTEGER,1));
+                startBolt(false);
+            }
         }
         boolean steady = aiming && time - aimSince >= kit.value("ads", kit.gun.aim()) * 1000;
         for(int i=0;i<shots;i++) plugin.ballistics.fire(player,kit,steady,prone,flying,i==0 && time>=attractAt,scatter);
         if (time >= attractAt) attractAt = time + 1500;
         if (steady && kit.gun.cycle() > 0) trigger.delay(time + kit.cycleMs(true));
-        send(SHOT, Loadout.ticks(kit.gun.cycle()));
+        send(SHOT, kit.boltTicks(aiming));
     }
 
     private void dry() { trigger.cancel(); send(EMPTY, 0); }
@@ -422,6 +486,7 @@ final class Shooter {
             flags |= laser<<COLOR_SHIFT;
             float stability=prone ? (float) kit.gun.proneKick() : player.isSneaking() ? .8f : 1;
             var item=hand();
+            if (freeFire(item)) flags|=INFINITE;
             int temperature = kit.capacity()==0 ? (int)Math.ceil(100*cooledHeat(now())/kit.gun.heat().max()) : 0;
             if (compact && lastStability == Float.floatToIntBits(stability) && (event==SHOT || event==HIT || event==HEAD || event==KILL)) {
                 player.sendPluginMessage(plugin,CHANNEL,Wire.changes(event,ticks,count(item),reserve,temperature));

@@ -10,6 +10,8 @@ bullets:
   # 上游默认 2.0。需要回到 dev.1 的飞行速度可填 1.0。
   speed: 2.0
   impacts: true
+  # 弹孔由客户端限量保存，换世界或方块变化自动清除。
+  marks: true
   smoke: true
   # 接受方块 ID 和带 # 的方块标签，标签请加引号。
   pass-through: []

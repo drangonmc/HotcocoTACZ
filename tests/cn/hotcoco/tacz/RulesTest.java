@@ -164,5 +164,51 @@ public final class RulesTest {
         }
         assert cells.size()==32;
         System.out.println("PASS display slots");
+        var rotary=new Loadout(catalog,"minigun",0,java.util.List.of());
+        assert rotary.periodMs(0)==50;
+        assert rotary.periodMs(500)==41;
+        var rapid=new Trigger();
+        rapid.press(0,rotary);
+        int fired=0;
+        for(int t=0;t<500;t+=50) {
+            rapid.sustain(t);
+            for(int slot=0;slot<2&&rapid.due(t,rotary.periodMs(500));slot++) fired++;
+        }
+        assert fired==11 : fired;
+        assert rapid.due(5010,41)==false;
+        var cadence=new Trigger();
+        cadence.press(0,burst);
+        assert cadence.due(0) && cadence.due(70) && cadence.due(140);
+        cadence.release();
+        cadence.press(299,burst);
+        assert !cadence.due(299) && cadence.due(300);
+        System.out.println("PASS burst and heat cadence");
+        var awp=new Loadout(catalog,"ai_awp",0,java.util.List.of());
+        var lever=new Loadout(catalog,"m1866",0,java.util.List.of());
+        assert awp.boltTicks(true)==18 && rifle.boltTicks(true)==0;
+        assert lever.boltTicks(true)==9 && lever.boltTicks(false)==5;
+        assert lever.feedTicks(true)==7 && lever.feedTicks(false)==4;
+        var hold=new Trigger();
+        hold.press(0,new Loadout(catalog,"taurus500",0,java.util.List.of()));
+        assert !hold.due(200);
+        hold.release();
+        assert !hold.due(250);
+        hold.press(300,new Loadout(catalog,"taurus500",0,java.util.List.of()));
+        assert hold.due(550);
+        System.out.println("PASS manual action and charge");
+        var mark=new Wire.Mark(-29999001,68,219,2,1,.32,.94,0);
+        var point=Wire.mark(mark.bytes());
+        assert point!=null && point.x()==mark.x() && point.side()==2;
+        assert Math.abs(mark.u()-point.u())<.00002 && Math.abs(mark.v()-point.v())<.00002;
+        var invalid=mark.bytes();
+        invalid[2]=-1;
+        assert Wire.mark(invalid)==null && Wire.mark(request.bytes())==null;
+        System.out.println("PASS impact positions");
+        var countertop=new Wire.Fixture(-19,-60,-1234567,1);
+        assert Wire.fixture(countertop.bytes()).equals(countertop);
+        assert Wire.fixture(new byte[15])==null;
+        assert Wire.fixture(new Wire.Fixture(0,70,5,7).bytes())==null;
+        assert Wire.fixture(new Wire.Fixture(3,65,3,0).bytes()).kind()==0;
+        System.out.println("PASS station positions");
     }
 }

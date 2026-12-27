@@ -79,6 +79,12 @@ public final class Loadout {
         return (base + adjustment.getOrDefault(key, 0d) + add) * (1 + percent) * factor;
     }
 
+    public double penetration() {
+        double armor=value("armor_ignore",gun.armor());
+        if (fitted.contains("ammo_mod_fmj")) armor*=armor>.5 ? 1.5 : 1.75;
+        return Math.clamp(armor,0,1);
+    }
+
     public boolean explosive() { return gun.explosive() || fitted.contains("ammo_mod_he"); }
     public int fuseTicks() {
         return !explosive() || gun.fuse() < 0 ? Integer.MAX_VALUE : Math.max(1, (int)(gun.fuse()*20));
@@ -99,9 +105,28 @@ public final class Loadout {
         return Math.max(0, value("damage", base) * bonus / pellets());
     }
 
+    public int periodMs(double heat) {
+        if (gun.heat().max() == 0 || !mode().equals("auto")) return cycleMs(false);
+        double progress = Math.clamp(heat/gun.heat().max(),0,1);
+        double speed = Math.clamp(value("rpm",gun.rpm()),1,1200);
+        double factor = 1 + progress*(gun.heat().rate()-1);
+        return 60000 / Math.clamp((int)(speed*factor),1,2400);
+    }
+
+    public int boltTicks(boolean aiming) {
+        if (!gun.bolt().equals("manual_action") || name.equals("spas_12") && mode().equals("burst")) return 0;
+        return ticks(aiming ? gun.cycle() : gun.timing().getOrDefault("bolt_fast_time",gun.cycle()));
+    }
+
+    public int feedTicks(boolean aiming) {
+        int total=boltTicks(aiming);
+        var values=gun.timing();
+        double normal=values.getOrDefault("bolt_feed_time",gun.cycle());
+        return Math.min(total,ticks(aiming ? normal : values.getOrDefault("bolt_feed_fast_time",normal)));
+    }
+
     public int cycleMs(boolean aiming) {
-        double bolt = aiming ? gun.cycle() : gun.timing().getOrDefault("bolt_fast_time", gun.cycle());
-        if (name.equals("spas_12") && mode().equals("burst")) bolt = 0;
+        double bolt=boltTicks(aiming)*.05;
         double period = mode().equals("burst") ? gun.interval() * 1000 : 60000 / Math.max(1, value("rpm", gun.rpm()));
         return (int) Math.round(Math.max(1000 * bolt, period));
     }

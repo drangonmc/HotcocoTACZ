@@ -2,7 +2,7 @@ package cn.hotcoco.tacz;
 
 /** Milliseconds on a monotonic server clock. No catch-up volleys after a lag spike. */
 public final class Trigger {
-    private long next, lease;
+    private long next, lease, started;
     private int gap, count, left, cooldown, charge;
     private boolean repeats, held;
 
@@ -21,12 +21,16 @@ public final class Trigger {
 
     public void sustain(long now) { lease = now + 500; }
 
-    public boolean due(long now) {
+    public boolean due(long now) { return due(now,cooldown); }
+
+    public boolean due(long now,int cycle) {
         if (now > lease) cancel();
         if (left == 0 && held && repeats) left = count;
         if (left == 0 || now < next) return false;
-        int delay = --left > 0 ? gap : cooldown;
-        next = Math.max(now - 49, next) + delay;
+        long actual = Math.max(now - 49,next);
+        if (left==count) started=actual;
+        if (--left>0) next=actual+gap;
+        else next=count>1 ? Math.max(actual+gap,started+cycle) : actual+cycle;
         return true;
     }
 

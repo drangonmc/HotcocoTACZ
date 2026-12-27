@@ -51,7 +51,14 @@ class Model:
 
     def box(self, mat, width, low, high, front, back, x=8):
         bounds = {'from':[x-width/2,low,front], 'to':[x+width/2,high,back]}
-        bounds['faces'] = {face:dict(texture='#'+mat) for face in FACES}
+        # Implicit vanilla UVs run outside the sprite for boxes extending beyond the 16px cell.
+        dims=(width,high-low,back-front)
+        surfaces={}
+        for face in FACES:
+            i,j=(0,2) if face in ('up','down') else (2,1) if face in ('east','west') else (0,1)
+            u,v=(round(min(16,max(1,dims[a])),4) for a in (i,j))
+            surfaces[face]=dict(texture='#'+mat,uv=[0,0,u,v])
+        bounds['faces']=surfaces
         self.elements.append(bounds)
 
     def center_icon(self):
@@ -165,6 +172,8 @@ def weapon(out, name, g, rigs):
         for x in [7.45,8.55]: b('black',.35,9.2,9.8,10.1,10.62,x)
         for i in range(5 if not pistol else 2):
             b('black',1.35,9.28,9.48,5.8+i*.7,6.15+i*.7)
+    from tools.variants import receiver
+    receiver(m,name,g,front)
     # Keep cohorts of moving pieces distinct, with a simpler model for inventories and bystanders.
     from tools.motion import rig
     rigs[name] = rig(name, g, m, SLOTS, fitting, Model, front, pistol, bull, PALETTE)
@@ -278,6 +287,37 @@ def sounds(out, guns):
     dump(out/'sounds.json',bank)
 
 
+def impact_atlas(assets):
+    import math
+    def chunk(tag,data):
+        return struct.pack('>I',len(data))+tag+data+struct.pack('>I',zlib.crc32(tag+data))
+    bits=bytearray()
+    rng=random.Random(172)
+    rim=[(137,130,118),(183,222,243),(170,109,58),(137,149,164)]
+    for y in range(32):
+        bits.append(0)
+        for x in range(256):
+            kind=x//32
+            u=(x%32-15.5)/16
+            v=(y-15.5)/16
+            r=math.hypot(u,v)
+            pixel=(0,0,0,0)
+            if kind==4 and r<1:
+                pixel=(255,255,255,int(255*(1-r*r)**2))
+            if kind<4:
+                rough=r+rng.uniform(-.09,.09)
+                if kind==1 and r<.99 and abs(math.sin(math.atan2(v,u)*4+r*.7))<.08:
+                    pixel=(199,233,242,255)
+                if kind==2 and abs(u)*2+abs(v)<.9:pixel=(111,69,42,255)
+                if rough<(.36 if kind==1 else .65):
+                    pixel=(*rim[kind],255) if rough>.47 else (43,39,37,255)
+                if rough<(.25 if kind==1 else .32):pixel=(16,14,13,255)
+            bits.extend(pixel)
+    path=assets/'textures/effect/impacts.png'
+    path.write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',256,32,8,6,0,0,0))
+                     +chunk(b'IDAT',zlib.compress(bits,9))+chunk(b'IEND',b''))
+
+
 def filters(assets):
     texture(assets/'textures/effect/heat.png','heat',0xff00ff)
     for mode,name in enumerate(('glass','white','black','iron','night')):
@@ -315,6 +355,65 @@ def panels(assets):
         dump(assets/f'items/{name}.json',dict(model=node))
 
 
+def worktops(assets):
+    # Wrap the vanilla collision shape and leave the front latch clear.
+    for name,tone in {'gun_bench':'sand','ammo_bench':'copper','part_bench':'lens',
+                      'iron_storage':'edge','gold_storage':'brass','diamond_storage':'lens'}.items():
+        m=Model(.74)
+        b=m.box
+        b('dark',16.08,-.04,16.04,-.04,16.04)
+        b('steel',16.3,.4,1,-.15,16.15)
+        b(tone,16.3,14.85,15.5,-.15,16.15)
+        for x in [1,15]:
+            b('black',1.4,1,14.82,-.24,16.24,x)
+            b('edge',.5,13.5,14.05,16.24,16.34,x)
+        if name.endswith('storage'):
+            for y in [1.6,6,10.4]:
+                b('olive',11.8,y,y+3.85,16,16.4)
+                b('black',5,y+1.45,y+2.6,16.4,16.65)
+                b(tone,3.5,y+1.8,y+2.35,16.65,16.8)
+            b(tone,14,16,16.5,1,15)
+        else:
+            b('walnut',16.75,15.55,16.5,-.38,16.38)
+            for y in [1.6,5.8,10]:
+                b('grip',11.7,y,y+3.7,16.04,16.23)
+                b('edge',3.4,y+1.5,y+2.12,16.23,16.59)
+            b('steel',15,16.25,23.5,.5,1.5)
+            b(tone,15.5,23.45,24,.3,1.7)
+            for i in range(5):
+                b('dark',.5,18.2,22.5,1.5,1.9,2+i*1.4)
+                b('edge',.9,21.8,22.8,1.7,2,2+i*1.4)
+            b('grip',10.6,16.5,16.7,4,14,6.2)
+            if name=='gun_bench':
+                b('dark',7,16.74,18,8,9.6,6)
+                b('steel',4,17.15,17.6,8.3,9.3,11)
+                b('wood',3,16.7,18,8,9.75,2)
+                b('blue',4,16.4,18,3,6,13)
+                b('steel',1,18,20.3,3,6,12)
+                b('steel',1,18,20.3,3,6,14)
+            elif name=='ammo_bench':
+                b('copper',2,16.5,23,4,6,12)
+                b('brass',4,22,23,4,9,12)
+                b('steel',1,20,22,7.3,8.3,12)
+                for i in range(4):
+                    b('brass',.95,16.7,18.45,10,11,3+i*1.45)
+                    b('copper',.65,18.45,19.3,10.2,10.85,3+i*1.45)
+            else:
+                b('black',2.5,16.7,19.2,6,11,6)
+                b('lens',1.9,17,18.9,11,11.25,6)
+                b('steel',.75,16.4,23,4,4.8,13)
+                b('steel',4,22.2,23.2,4,5,11.5)
+                b('lens',2,21.5,22.5,3.7,6.1,10)
+        ref='worktop/'+name
+        node=m.save(assets,ref)
+        path=assets/f'models/item/{ref}.json'
+        doc=json.loads(path.read_text())
+        doc['display']['fixed']=transform([0,0,0],[0,0,0],1)
+        doc['display']['gui']=transform([24,-34,0],[0,-1.8,0],.57)
+        dump(path,doc)
+        dump(assets/f'items/{ref}.json',dict(model=node))
+
+
 def generate(catalog, dest: Path):
     assets = dest/'assets'/NS
     for tone, base in PALETTE.items():
@@ -331,15 +430,16 @@ def generate(catalog, dest: Path):
     for name, part in catalog['parts'].items():
         slot = part['slot']
         model = Model({'adapter':3.3,'stock':2,'scope':2.8,'extended_mag':3.55}.get(slot,3.25))
-        fitting(model,slot,7)
+        from tools.variants import accessory
+        accessory(model,name,part,fitting)
         model.center_icon()
         if slot=='extended_mag':
             if name.startswith('ammo_mod'):
                 model.box('copper',1.7,8,8.6,6.95,9.05)
             for i in range(part['level']):
                 model.box('brass',1.84,6.95+i*.51,7.23+i*.51,7.1,8.9)
-        if slot=='muzzle' and 'bayonet' in name: model.box('edge',.25,7.5,8.5,4,6.5)
-        if slot=='scope' and name.startswith('sight'): model.box('ember',.35,7.8,8.18,10.05,10.18)
+
+
         if slot=='laser': model.box('ember',1.15,7.9,8.16,7.7,8.18)
         register(name,model.save(assets,name))
     for name, size in catalog['ammo'].items():
@@ -360,7 +460,9 @@ def generate(catalog, dest: Path):
             register(tier+kind,m.save(assets,tier+kind))
     glass(assets)
     filters(assets)
+    impact_atlas(assets)
     panels(assets)
+    worktops(assets)
     dump(dest/'handling.json', {n:[g['gravity'],g['drag'],g['life'],g['aim'],g['zoom'],g['category']]
                                for n,g in catalog['guns'].items()})
     sounds(assets,catalog['guns'])

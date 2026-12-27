@@ -24,6 +24,7 @@ public final class HotcocoTACZ extends JavaPlugin implements Listener, PluginMes
     Ballistics ballistics;
     Menus menus;
     private Fixtures fixtures;
+    StationIndex stations;
 
     @Override public void onEnable() {
         if (!Bukkit.getPluginManager().isPluginEnabled("HotcocoAPI")) {
@@ -39,16 +40,21 @@ public final class HotcocoTACZ extends JavaPlugin implements Listener, PluginMes
         }
         saveDefaultConfig();
         armory = new Armory(Catalog.load());
+        armory.source.enable(this);
         ballistics = new Ballistics(this);
         menus = new Menus(this, api.ui());
+        stations=new StationIndex(this);
         fixtures = new Fixtures(this);
         registration = api.commands().register(this, "tacz", "枪械工坊与射击训练", "hotcocotacz.use", new Commands(this));
         var messenger = Bukkit.getMessenger();
         messenger.registerOutgoingPluginChannel(this, CHANNEL);
         messenger.registerIncomingPluginChannel(this, CHANNEL, this);
-        for (var listener : new Listener[]{this, ballistics, fixtures})
+        for (var listener : new Listener[]{this, ballistics, fixtures, stations})
             Bukkit.getPluginManager().registerEvents(listener, this);
+        if (armory.source.nativeItems()) Bukkit.getPluginManager().registerEvents(new NativeInventory(this),this);
         fixtures.recipes();
+        getServer().getServicesManager().register(cn.hotcoco.tacz.api.TaczItems.class,new ItemDirectory(armory),
+                this,org.bukkit.plugin.ServicePriority.Normal);
         getLogger().info("枪械库已就绪 · " + armory.catalog.guns().size() + " 把枪 · "
                 + armory.catalog.recipes().size() + " 张工作台配方");
     }
@@ -56,8 +62,10 @@ public final class HotcocoTACZ extends JavaPlugin implements Listener, PluginMes
     @Override public void onDisable() {
         if (registration != null) registration.close();
         if (fixtures != null) fixtures.close();
+        if (armory != null) armory.source.close();
         Bukkit.getMessenger().unregisterIncomingPluginChannel(this);
         Bukkit.getMessenger().unregisterOutgoingPluginChannel(this);
+        getServer().getServicesManager().unregisterAll(this);
         players.clear();
     }
 
@@ -91,6 +99,11 @@ public final class HotcocoTACZ extends JavaPlugin implements Listener, PluginMes
     @EventHandler public void respawn(PlayerRespawnEvent event) {
         changed(event.getPlayer());
     }
+    @EventHandler(ignoreCancelled=true) public void sprint(PlayerToggleSprintEvent event) {
+        var s=players.get(event.getPlayer().getUniqueId());
+        if (!event.isSprinting() && s!=null) s.sprintStopped();
+    }
+    @EventHandler(ignoreCancelled=true) public void gameMode(PlayerGameModeChangeEvent event) { changed(event.getPlayer()); }
     @EventHandler public void change(PlayerItemHeldEvent event) { changed(event.getPlayer()); }
     @EventHandler public void swap(PlayerSwapHandItemsEvent event) { changed(event.getPlayer()); }
     @EventHandler public void drop(PlayerDropItemEvent event) { changed(event.getPlayer()); }

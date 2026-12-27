@@ -22,7 +22,7 @@ final class Commands implements HotcocoCommand {
         all.addAll(Armory.TITLES.keySet());
         ids = List.copyOf(all);
         long adapters=c.parts().values().stream().filter(part->part.slot().equals("adapter")).count();
-        counts=" · "+c.guns().size()+" 把枪 · "+c.ammo().size()+" 种弹药 · "+
+        counts=" · "+plugin.armory.source.label()+" · "+c.guns().size()+" 把枪 · "+c.ammo().size()+" 种弹药 · "+
                 (c.parts().size()-adapters)+" 个配件 · "+adapters+" 个增高座";
     }
 
@@ -33,6 +33,8 @@ final class Commands implements HotcocoCommand {
                 HelpTopic.command("refit", "改装主手的枪械").category("工坊").build(),
                 HelpTopic.command("progress", "查看已完成的射击挑战").category("训练").build(),
                 HelpTopic.command("status", "检查客户端连接和枪械库").category("训练").build(),
+                HelpTopic.command("convert","将手中一组装备转换为原生或兼容物品").category("工坊")
+                        .arguments("<native|legacy>").example("native").when(sender->plugin.armory.source.nativeItems()).build(),
                 HelpTopic.command("packs","查看已载入的枪包及数量").category("工坊").build(),
                 HelpTopic.command("lock","锁定或解锁玩家主手枪械改装").permission(ADMIN).category("管理")
                         .arguments("<玩家> <on|off>").example("Steve on").build(),
@@ -70,6 +72,17 @@ final class Commands implements HotcocoCommand {
         }
         switch (action) {
             case "menu" -> plugin.menus.main(p);
+            case "convert" -> {
+                if (args.size()!=2 || !Set.of("native","legacy").contains(args.get(1))) {
+                    HotcocoTACZ.warn(p,"请使用 /hotcoco tacz convert native 或 legacy。"); return;
+                }
+                boolean nativeMode=args.get(1).equals("native");
+                var converted=plugin.armory.convert(p.getInventory().getItemInMainHand(),nativeMode);
+                if (converted==null) {HotcocoTACZ.warn(p,"未转换。请确认手中是另一种格式的有效装备。");return;}
+                p.getInventory().setItemInMainHand(converted);
+                plugin.changed(p);
+                HotcocoTACZ.info(p,nativeMode?"主手物品已转为原生。":"主手物品已转为兼容格式。");
+            }
             case "refit" -> plugin.menus.refit(p);
             case "progress" -> Progress.show(p);
             case "status" -> HotcocoTACZ.info(p, (plugin.session(p).linked() ? "客户端已连接" : "未检测到客户端")
@@ -159,6 +172,8 @@ final class Commands implements HotcocoCommand {
     }
 
     @Override public List<String> suggest(CommandSender sender, List<String> args) {
+        if (args.size()==2 && args.getFirst().equalsIgnoreCase("convert") && plugin.armory.source.nativeItems())
+            return List.of("native","legacy").stream().filter(x->x.startsWith(args.getLast())).toList();
         if (!sender.hasPermission(ADMIN) || args.size() < 2) return List.of();
         boolean kit = args.getFirst().equalsIgnoreCase("kit");
         String action=args.getFirst().toLowerCase(Locale.ROOT);

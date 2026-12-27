@@ -18,7 +18,7 @@ public final class Sight {
     boolean aiming;
     private float aim, kick;
     private boolean emptyReload;
-    private int drawn;
+    private int drawn,chargeStart,chargeDuration;
     private int age, loading, duration, hit, lastHit, inspect, bash, range, cycle, lastShot, dry;
     private String name = "", mode = "";
     private static final Identifier GLASS=RangeClient.id("glass"), HOT=RangeClient.id("white"),
@@ -41,6 +41,7 @@ public final class Sight {
     void reset() {
         state = null;
         rig.reset();
+        chargeDuration=0;
         aiming = false;
         aim = kick = age = loading = hit = inspect = bash = cycle = dry = 0;
         profile = Handling.FALLBACK;
@@ -59,7 +60,10 @@ public final class Sight {
             case "burst" -> "点射";
             default -> "";
         };
+        if (state.event()==CHARGE) { chargeStart=age; chargeDuration=state.ticks(); }
+        else if (state.event()!=HIT && state.event()!=HEAD && state.event()!=KILL) chargeDuration=0;
         switch (state.event()) {
+            case BOLT -> { cycle=state.ticks(); lastShot=age; }
             case SHOT -> { rig.fired(age); kick = 1; lastShot = age; inspect = loading = dry = 0; cycle = update.ticks(); }
             case DRAW -> { loading=0; drawn=age; }
             case LOADING -> {
@@ -78,6 +82,7 @@ public final class Sight {
     }
 
     private boolean has(int mask) { return (state.flags() & mask) != 0; }
+    int laser() { return state!=null && has(LASER) ? COLORS[Math.floorMod(state.flags()>>COLOR_SHIFT,COLORS.length)] : 0; }
     public float power() { return state == null ? 1 : 1 + (state.zoom() - 1) * aim; }
 
     void tick(Minecraft mc, boolean active) {
@@ -193,20 +198,24 @@ public final class Sight {
         g.text(mc.font,mode,w-16-mc.font.width(mode),top+5,0xffbdc9cc,false);
         int count = state.capacity()==0 ? state.reserve() : state.rounds();
         boolean chambered = has(CHAMBER) && count>state.capacity();
-        String amount = chambered ? state.capacity()+"+1" : Integer.toString(count);
+        String amount = has(INFINITE) ? "∞" : chambered ? state.capacity()+"+1" : Integer.toString(count);
         g.pose().pushMatrix();
         g.pose().translate(left+8,top+18);
         g.pose().scale(chambered ? 1.2f : 1.7f);
         g.text(mc.font,amount,0,0,count==0 ? RED : WHITE,false);
         g.pose().popMatrix();
-        String label = state.capacity()==0 ? "热量 "+state.heat()+"%" :
+        String label = has(INFINITE) ? "创造模式" : state.capacity()==0 ? "热量 "+state.heat()+"%" :
                 chambered ? "备 "+state.reserve() : " / "+state.capacity()+"   备 "+state.reserve();
         g.text(mc.font,label,w-15-mc.font.width(label),top+23,WHITE,false);
         float fraction = loading > 0 ? 1-loading/(float)duration : state.capacity()==0 ?
                 state.heat()/100f : count/(float)state.capacity();
         g.fill(left+8,top+37,w-16,top+39,0xff3d494d);
         g.fill(left+8,top+37,left+8+(int)(Math.clamp(fraction,0,1)*93),top+39,loading>0?CYAN:GOLD);
-        if (loading>0 || dry>0 || count==0)
+        if (chargeDuration>0 && age-chargeStart<=chargeDuration) {
+            g.fill(x-20,y+15,x+21,y+18,0xc40c1621);
+            g.fill(x-19,y+16,x-19+39*(age-chargeStart)/chargeDuration,y+17,GOLD);
+        }
+        if (loading>0 || dry>0 || count==0 && !has(INFINITE))
             g.centeredText(mc.font,loading>0 ? "正在装填" : state.heat()>=99 ? "枪管过热" :
                     state.reserve()>0 ? "[ R ]  换弹" : "弹药不足",x,y+30,GOLD);
         if (aim > .85 && has(DIGITAL)) g.text(mc.font,amount,x+9,y+8,CYAN);

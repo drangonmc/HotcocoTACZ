@@ -1,0 +1,7 @@
+{
+  "required":true,
+  "package":"cn.hotcoco.tacz.registration.hooks",
+  "compatibilityLevel":"JAVA_25",
+  "client":["ItemsHook"],
+  "injectors":{"defaultRequire":1}
+}

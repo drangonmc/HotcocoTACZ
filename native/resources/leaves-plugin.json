@@ -1,0 +1,17 @@
+{
+  "name":"HotcocoTACZ",
+  "main":"cn.hotcoco.tacz.HotcocoTACZ",
+  "version":"0.1.0-dev.3",
+  "api-version":"26.3",
+  "folia-supported":true,
+  "dependencies":{"server":{"HotcocoAPI":{"load":"BEFORE","required":true,"join-classpath":true}}},
+  "permissions":{
+    "hotcocotacz.use":{"default":true},
+    "hotcocotacz.admin":{"default":"op"},
+    "hotcocotacz.break":{"default":false}
+  },
+  "mixin":{
+    "package-name":"cn.hotcoco.tacz.registration",
+    "mixins":["hotcocotacz.lophine.mixins.json"]
+  }
+}

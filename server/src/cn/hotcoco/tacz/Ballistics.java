@@ -36,7 +36,7 @@ final class Ballistics implements Listener {
         var cfg = plugin.getConfig();
         pvp = cfg.getBoolean("pvp");
         speed = Math.clamp(cfg.getDouble("bullets.speed",2),.1,4);
-        surfaces = new Surfaces(cfg);
+        surfaces = new Surfaces(plugin);
         smoke = cfg.getBoolean("bullets.smoke",true);
         excluded = Set.copyOf(cfg.getStringList("bullets.ignore-entities"));
         alert = cfg.getBoolean("alert-hostiles");
@@ -81,9 +81,7 @@ final class Ballistics implements Listener {
     private int damage(Player shooter, LivingEntity target, Loadout kit, double amount,
                        boolean head, Vector direction, boolean melee) {
         if (amount <= 0 || scale == 0 || !canHit(shooter, target)) return Wire.READY;
-        double armor = melee ? 0 : kit.value("armor_ignore", kit.gun.armor());
-        if (!melee && kit.fitted.contains("ammo_mod_fmj")) armor *= armor > .5 ? 1.5 : 1.75;
-        var hit = new Impact(shooter, target, Math.clamp(armor, 0, 1));
+        var hit = new Impact(shooter,target,melee ? 0 : kit.penetration());
         int old = target.getNoDamageTicks();
         applying.set(hit);
         try {
@@ -241,7 +239,7 @@ final class Ballistics implements Listener {
                         if (start.distance(point) >= 128) Progress.award(shooter, "target_hit");
                         shooter.sendActionBar(net.kyori.adventure.text.Component.text(String.format(Locale.ROOT, "靶距 %.1f m   单发 %.1f", start.distance(point), kit.damage(start.distance(point), false))));
                     }
-                    if (ray.getHitBlock()!=null && tracer) surfaces.hit(shooter,ray.getHitBlock(),point,direction);
+                    if (ray.getHitBlock()!=null && tracer) surfaces.hit(shooter,ray.getHitBlock(),point,direction,ray.getHitBlockFace());
                     return false;
                 }
                 boolean head = Math.abs(point.getY() - victim.getEyeLocation().getY()) < Math.min(.28, victim.getHeight() * .2);

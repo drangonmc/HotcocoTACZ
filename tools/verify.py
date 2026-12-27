@@ -9,7 +9,7 @@ build = Path(__file__).resolve().parents[1]/'build'
 
 
 def jar(role):
-    found = list(build.glob(f'HotcocoTACZ-{role}-*.jar'))
+    found = list((build / ('native' if role.endswith('-native') else 'compat')).glob(f'HotcocoTACZ-{role}-*.jar'))
     if len(found) != 1:
         raise RuntimeError(f'Expected one {role} jar in {build}, got {found}')
     z = zipfile.ZipFile(found[0])
@@ -61,7 +61,7 @@ with jar('server') as server, jar('client') as client:
                     assert face['texture'][1:] in model['textures']
 
     items = [n for n in client.namelist() if n.startswith(assets+'items/')]
-    assert len(items)==len(all_items)+25 and all_items <= {Path(n).stem for n in items}
+    assert len(items)==len(all_items)+31 and all_items <= {Path(n).stem for n in items}
     for item in items:
         check_model(json.loads(client.read(item))['model'])
     rigs=json.loads(client.read('rigs.json'))
@@ -88,3 +88,25 @@ with jar('server') as server, jar('client') as client:
             json.loads(client.read(entry))
     print(f'PASS {len(items)} item definitions, {len(sounds)} sound events, {len(referenced)} decoded effects')
     print('PASS no client assets on server, no server rules on client, dependencies provided externally')
+
+# Native bundles are separately built. A missing ID, changed capacity or crossed pair is a release error.
+with jar('server-native') as server, jar('client-native') as client:
+    table='cn/hotcoco/tacz/registration/items.tsv'
+    assert server.read(table)==client.read(table)
+    assert not any(p.startswith('assets/') or p.endswith(('.png','.ogg','.fsh')) for p in server.namelist())
+    assert 'leaves-plugin.json' in server.namelist() and 'catalog.json' not in client.namelist()
+    assert json.loads(server.read('catalog.json'))==data
+    assert json.loads(server.read('leaves-plugin.json'))['main']=='cn.hotcoco.tacz.HotcocoTACZ'
+    assert 'hotcocotacz.native.mixins.json' in json.loads(client.read('fabric.mod.json'))['mixins']
+    rows=[line.split('\t') for line in client.read(table).decode().splitlines()]
+    keys={r[0] for r in rows}
+    assert len(keys)==len(rows)==len(all_items)+15 and all_items<=keys
+    for name,material,size,group in rows:
+        assert 1<=int(size)<=99
+        if name in data['guns']: assert int(size)==1 and group=='gun'
+        if name in data['ammo']: assert data['ammo'][name]==int(size) and group=='ammo'
+        assert assets+'items/'+name+'.json' in client.namelist()
+    for section in ('en_us','zh_cn'):
+        dictionary=json.loads(client.read(assets+'lang/'+section+'.json'))
+        assert all('item.hotcocotacz.'+name in dictionary for name in keys)
+    print('PASS',len(rows),'matching native registrations, translations, stack limits and models')

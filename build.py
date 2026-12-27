@@ -11,7 +11,7 @@ from tools.addons import load_addons
 
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / 'build'
-VERSION = '0.1.0-dev.2'
+VERSION = '0.1.0-dev.3'
 os.chdir(ROOT)
 cfg = json.loads(Path('local.json').read_text(encoding='utf-8-sig'))
 server = Path(cfg['server']).resolve()
@@ -63,8 +63,10 @@ def compile_to(name, roots, deps):
     return target
 
 
-def pack(name, folder):
-    output = BUILD / f'HotcocoTACZ-{name}-{VERSION}.jar'
+def pack(name, folder, native_mode=False):
+    parent=BUILD/'native' if native_mode else BUILD/'compat'
+    parent.mkdir(parents=True,exist_ok=True)
+    output = parent / f'HotcocoTACZ-{name}-{VERSION}.jar'
     with zipfile.ZipFile(output, 'w') as z:
         for p in sorted(folder.rglob('*')):
             if p.is_file():
@@ -101,6 +103,17 @@ def main():
         meta = dest / ('plugin.yml' if role == 'server' else 'fabric.mod.json')
         meta.write_text(meta.read_text(encoding='utf8').replace('@VERSION@', VERSION), encoding='utf8')
         pack(role, dest)
+        if role=='server':
+            sdk=BUILD/'sdk'/f'HotcocoTACZ-api-{VERSION}.jar'
+            sdk.parent.mkdir(exist_ok=True)
+            with zipfile.ZipFile(sdk,'w') as z:
+                for cls in sorted((dest/'cn/hotcoco/tacz/api').glob('*.class')):
+                    z.writestr(zipfile.ZipInfo(cls.relative_to(dest).as_posix()),cls.read_bytes(),compress_type=zipfile.ZIP_DEFLATED)
+        from tools.native import build_pair
+        deps=[*client_libs(),*fabric_libs()] if role=='client' else [
+            server/'versions/26.3/lophine-26.3.jar', server/'lophine.jar', *libraries,
+            *(p for p in client_libs() if 'mixin' in p.name)]
+        build_pair(catalog,role,dest,deps,compile_to,pack)
 
 
 if __name__ == '__main__':

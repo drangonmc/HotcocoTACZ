@@ -36,7 +36,11 @@ final class Armory {
     static final List<String> FLAGS = List.of("scope", "muzzle", "grip", "laser", "extended_mag", "stock", "adapter");
     final Catalog catalog;
 
-    Armory(Catalog catalog) { this.catalog = catalog; }
+    final ItemSource source;
+    Armory(Catalog catalog) {
+        this.catalog=catalog;
+        source=ItemSource.open();
+    }
 
     static <T> T get(ItemStack item, NamespacedKey key, PersistentDataType<?, T> type, T missing) {
         if (item == null || item.isEmpty()) return missing;
@@ -56,9 +60,8 @@ final class Armory {
                 || catalog.parts().containsKey(id) || TITLES.containsKey(id);
     }
 
-    ItemStack create(String id) {
-        if (!known(id)) throw new IllegalArgumentException(id);
-        Material base = switch (id) {
+    private Material carrier(String id) {
+        return switch (id) {
             case "gun_bench", "ammo_bench", "part_bench", "iron_storage", "gold_storage", "diamond_storage" -> Material.BARREL;
             case "pegboard", "case" -> Material.ITEM_FRAME;
             case "glow_board" -> Material.GLOW_ITEM_FRAME;
@@ -67,10 +70,16 @@ final class Armory {
             case "statue" -> Material.ARMOR_STAND;
             default -> Material.PAPER;
         };
-        var item = new ItemStack(base);
+    }
+
+    ItemStack create(String id) {
+        if (!known(id)) throw new IllegalArgumentException(id);
+        Material base=carrier(id);
+        var item=source.create(id,base);
         var meta = item.getItemMeta();
         meta.getPersistentDataContainer().set(ID, STRING, id);
         if (base == Material.PAPER || BOXES.containsKey(id)) meta.setItemModel(key(id));
+        else if (id.endsWith("_bench")) meta.setItemModel(key("worktop/"+id));
         meta.itemName(Component.text(title(id), NamedTextColor.GOLD));
         var gun = catalog.guns().get(id);
         if (gun != null) {
@@ -86,6 +95,26 @@ final class Armory {
         item.setItemMeta(meta);
         if (gun != null) fit(item, new Loadout(catalog, id, 0, gun.factory()));
         return item;
+    }
+
+    /** Explicit, one-stack, reversible conversion. Nothing in a container is changed on load. */
+    ItemStack convert(ItemStack old,boolean toNative) {
+        var type=id(old);
+        if(!source.nativeItems() || !known(type)) return null;
+        var raw=source.actual(old);
+        if (toNative==!raw.isEmpty() || !raw.isEmpty() && !raw.equals(type)) return null;
+        var material=carrier(type);
+        if (old.getType()!=material || catalog.guns().containsKey(type) && read(old)==null) return null;
+        var result=toNative ? source.create(type,material) : new ItemStack(material);
+        result.copyDataFrom(old,ignored->true);
+        if (old.getAmount()>result.getMaxStackSize()) return null;
+        result.setAmount(old.getAmount());
+        if (!id(result).equals(type) || !serial(old).equals(serial(result))
+                || count(old)!=count(result) || dummy(old)!=dummy(result)
+                || !get(old,PARTS,STRING,"").equals(get(result,PARTS,STRING,""))
+                || !get(old,AMMO,STRING,"").equals(get(result,AMMO,STRING,""))
+                || !get(old,MODE,INTEGER,0).equals(get(result,MODE,INTEGER,0))) return null;
+        return result;
     }
 
     Loadout read(ItemStack item) {
